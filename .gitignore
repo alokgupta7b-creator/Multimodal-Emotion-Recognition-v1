@@ -300,3 +300,8 @@ backups/
 !features/fusion/
 !features/fusion/text_dev_probabilities.csv
 !features/fusion/text_test_probabilities.csv
+datasets/MELD_raw_acquisition/
+
+# Local recovery and Python environments
+.venv*/
+colab_transfer/
