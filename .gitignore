@@ -300,3 +300,11 @@ backups/
 !features/fusion/
 !features/fusion/text_dev_probabilities.csv
 !features/fusion/text_test_probabilities.csv
+!/models/
+/models/*
+!/models/text_emotion/
+/models/text_emotion/*
+!/models/text_emotion/distilbert_power_05/
+/models/text_emotion/distilbert_power_05/*
+!/models/text_emotion/distilbert_power_05/best/
+!/models/text_emotion/distilbert_power_05/best/**

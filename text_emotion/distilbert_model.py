@@ -43,7 +43,10 @@ class DistilBertTrainingConfig:
     patience: int = 2
     seed: int = 42
     use_fp16: bool = True
+    use_class_weights: bool = False
+    class_weight_power: float = 1.0
     gradient_checkpointing: bool = False
+
 
 
 def _dependencies() -> tuple[Any, Any, Any, Any]:
@@ -164,6 +167,18 @@ def train_distilbert(config: DistilBertTrainingConfig = DistilBertTrainingConfig
         _TextDataset(test_frame["text"], test_frame["label"], tokenizer, config.max_length, torch),
         batch_size=config.eval_batch_size, shuffle=False, collate_fn=_collator(tokenizer, torch),
     )
+    criterion = None
+    if config.use_class_weights:
+        counts = train_frame["label"].value_counts().reindex(
+            range(len(MELD_CLASS_NAMES)), fill_value=0
+        )
+        weights = torch.tensor(
+            len(train_frame) / (len(MELD_CLASS_NAMES) * counts.clip(lower=1).values),
+            dtype=torch.float32,
+            device=device,
+        ).pow(config.class_weight_power)
+        criterion = torch.nn.CrossEntropyLoss(weight=weights)
+    
     optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
     scaler = torch.amp.GradScaler("cuda", enabled=use_fp16)
     best_f1 = -math.inf
@@ -180,7 +195,14 @@ def train_distilbert(config: DistilBertTrainingConfig = DistilBertTrainingConfig
         for step, batch in enumerate(train_loader, start=1):
             batch = {key: value.to(device) for key, value in batch.items()}
             with torch.amp.autocast("cuda", enabled=use_fp16):
-                loss = model(**batch).loss / config.gradient_accumulation_steps
+                outputs = model(**batch)
+
+                if criterion is not None:
+                    loss = criterion(outputs.logits, batch["labels"])
+                else:
+                    loss = outputs.loss
+
+                loss = loss / config.gradient_accumulation_steps
             scaler.scale(loss).backward()
             if step % config.gradient_accumulation_steps == 0 or step == len(train_loader):
                 scaler.step(optimizer)
