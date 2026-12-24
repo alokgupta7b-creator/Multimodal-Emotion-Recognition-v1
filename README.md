@@ -216,3 +216,11 @@ All raw media files and large feature caches are excluded from Git version contr
     pages = "2236--2246"
 }
 ```
+## 1. **Text Emotion Recognition (`DistilBERT`)**
+   - **Module:** [`text_emotion/distilbert_model.py`](text_emotion/distilbert_model.py) (`DistilBertTextPredictor`)
+   - **Checkpoint:** [`models/text_emotion/distilbert_power_05/best/`](models/text_emotion/distilbert_power_05/best/config.json)
+   - **Architecture:** Fine-tuned DistilBERT with 6 transformer layers, 768 hidden dimensions, and 12 attention heads.
+   - **Implementation:** Text preprocessing, tokenization (`max_length=128`), and softmax classification across 7 emotion classes.
+   - **Optimization:** Class-weighted cross-entropy using square-root inverse-frequency weights (power = 0.5) to improve minority-class recognition.
+   - **Training Scripts:** Baseline, weighted, and experimental training scripts are available in `text_emotion/`.
+   - **Baseline:** The earlier TF-IDF + Logistic Regression model is retained for comparison.
