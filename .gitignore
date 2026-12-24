@@ -308,3 +308,9 @@ backups/
 /models/text_emotion/distilbert_power_05/*
 !/models/text_emotion/distilbert_power_05/best/
 !/models/text_emotion/distilbert_power_05/best/**
+
+datasets/MELD_raw_acquisition/
+
+# Local recovery and Python environments
+.venv*/
+colab_transfer/
