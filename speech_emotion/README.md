@@ -1,12 +1,25 @@
-# English speech emotion recognition
+# Speech Emotion Recognition
 
-## Inference paths
+The module estimates emotion probabilities for a single utterance. It can analyze the original audio alone or combine acoustic evidence with an automatic transcript.
 
-- **D_audio** uses the original waveform and averages calibrated acoustic heads over three seeds. Vox-Profile supplies acoustic representations. Semantic supervision was used during training. Inference requires no transcript. WavLM provides the original 1,536-value embedding.
-- **E_plus_gate** combines acoustic heads, English Whisper Base transcription, DistilBERT semantic evidence and rare-emotion specialists. L-RBE scores original and enhanced audio using 30 paired features. The frozen gate can select Wiener filtering and dereverberation for the combined prediction. The acoustic evidence remains tied to the original recording.
+## Specifications
+
+- **Supported language** — English
+- **Input** — Mono 16 kHz PCM WAV is preferred. Supported files are resampled. For waveform input, supply mono floating-point samples in [-1, 1] and the sample rate.
+- **Duration** — At least 0.4 seconds of meaningful speech and at most 120 seconds per recording.
+- **Output** — Seven MELD class probabilities, 36 acoustic features and an optional 1,536-dimensional embedding.
+
+## Architecture and features
+
+- **D_audio (Acoustic)** averages three calibrated predictions from Vox-Profile features extracted from the original waveform. It runs without transcription. WavLM provides the embedding.
+- **E_plus_gate (Acoustic + ASR)** combines acoustic predictions with Whisper Base transcription, DistilBERT semantic features and specialist classifiers for rare emotions.
 - **Rollback** uses the WavLM Base+ v3.2 hybrid checkpoint and its calibration. Select this mode explicitly.
 
-The module includes voice activity detection, noise and clipping assessment, acoustic features, confidence calibration and reliability estimation. The separate `diarization.diarize_waveform` helper estimates speaker segments. The main prediction covers one utterance and does not identify speakers or reliably separate overlapping speech.
+The module detects voice activity, measures noise and clipping, and estimates prediction reliability. The separate `diarization.diarize_waveform` helper estimates speaker segments.
+
+### Learned Repair-Benefit Estimation (L-RBE)
+
+In combined mode, L-RBE compares the original recording with a version enhanced by Wiener filtering and dereverberation. It uses 30 paired features to assess changes in the audio representation, prediction confidence and prosody. The gate selects whether to use the enhanced recording for the combined prediction. The independent acoustic output always uses the original waveform.
 
 ## Local installation
 
@@ -26,6 +39,17 @@ $env:SPEECH_ASSET_ROOT = "C:\Private\Speech_Handover"
 $env:HF_HUB_OFFLINE = "1"
 & $python -I -B "$env:SPEECH_ASSET_ROOT\verify.py"
 if ($LASTEXITCODE -ne 0) { throw "Speech asset verification failed" }
+```
+
+Set the asset path before importing the module. The verification script checks all 116 hashes. The loader reports missing asset paths.
+
+## Usage
+
+### Command line
+
+Use a recording obtained with consent. The last command runs the regression check with assertions enabled.
+
+```powershell
 $clip = "C:\Audio\sample.wav"
 & $python -m speech_emotion.speech $clip --mode acoustic --device cpu --embedding
 & $python -m speech_emotion.speech $clip --mode combined --device cpu
@@ -33,11 +57,7 @@ $clip = "C:\Audio\sample.wav"
 & $python -m speech_emotion.check cpu $clip
 ```
 
-Set the asset path before import. The loader checks the frozen inventory and reports missing paths. The verification script checks all 116 hashes. Use a consented English recording for the regression check. Run with assertions enabled. Existing package exports and the legacy module entry point remain available.
-
-## Input and output
-
-Use mono 16 kHz PCM WAV or a mono floating-point waveform in [-1, 1] with its sample rate. Supported files are resampled. Provide at least 0.4 seconds of meaningful speech and at most 120 seconds per recording.
+### Python API
 
 ```python
 from speech_emotion.speech import EnglishSpeech, acoustic_evidence
@@ -64,15 +84,21 @@ Reuse one engine per process. The full response follows `speech_acer_contract_v1
 
 Use acoustic mode for independent evidence alongside a text model. Count speech once. Check availability and action before consuming a result. Exclude unavailable speech and renormalize remaining inputs. A missing vote has null probabilities. The CLI exits with code 2 for unavailable speech. Combined mode suppresses transcript output unless explicitly requested with `--text`.
 
-## Evaluation and limitations
+## Official MELD test results
 
-| Split | Recordings | D_audio accuracy | E_plus_gate accuracy |
-|---|---:|---:|---:|
-| Internal MELD development subset | 527 | 55.79% | 57.31% |
-| Official MELD test | 2,610 | 53.03% | 55.06% |
+Top-1 accuracy across all 2,610 test recordings, including two over the duration limit that counted as misses.
 
-These are speech module results. The development subset saw repeated selection. The other 581 available development recordings supported selection and calibration. One development recording lacked audio. Training excluded one corrupt item and three known test matches. Pooling 19 duplicate pairs left 9,966 distinct training waveforms. Auxiliary supervision also used 16,165 CMU-MOSEI training examples. Prior benchmark exposure limits generalization claims.
+| Model | Accuracy |
+|---|---:|
+| D_audio (Acoustic) | 53.03% |
+| E_plus_gate (Acoustic + ASR) | 55.06% |
 
-Two test recordings exceeded the duration limit and counted as misses. Fear recognition is weak, and neutral predictions are frequent. Noise, accents, overlap and transcription errors can affect results. The labels estimate dataset annotations and cannot establish a person's mental state.
+See [EVALUATION.md](EVALUATION.md) for detailed metrics and confusion matrices.
 
-The [73-item audit](FEATURES.csv) records 39 verified, 21 partial, 2 blocked by missing legacy artifacts and 11 outside English-only scope. See the [official evaluation](EVALUATION.md) and [licensing and data restrictions](LICENSES.md). Weight redistribution permissions remain unverified.
+## Limitations and licensing
+
+Fear recognition is weak, and the models often predict neutral. Noise, accents, overlapping speech and transcription errors can affect predictions. The main inference path does not identify speakers or reliably separate overlapping voices. Prior benchmark exposure limits conclusions about generalization. Predictions estimate dataset labels and cannot establish a person's mental state.
+
+The [feature audit](FEATURES.csv) lists 39 verified features, 21 partial, 2 blocked by missing legacy artifacts and 11 outside the supported scope.
+
+Use only authorized recordings and model assets. Weight redistribution permissions remain unverified. See [licensing and data restrictions](LICENSES.md).
