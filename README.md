@@ -41,6 +41,44 @@ The system separates training/benchmarking pipelines from the real-time serving 
    - **Calibration:** [`models/facial_emotion/resnet18_v2/calibration.json`](models/facial_emotion/resnet18_v2/calibration.json) applies `crop_prior_shift_a025_temp` (`alpha = 0.25`, `T = 1.25`) to correct Neutral under-representation from multi-frame training crops.
    - **Implementation:** Samples 8 frames uniformly (using single-pass sequential `cap.grab()`/`cap.retrieve()` when `<= 240` frames), detects faces via `MTCNN` (`640px` fast pass with native fallback and false-positive aspect/probability filtering), extracts square `margin=0.08` crops resized to `96x96` ImageNet RGB, enforces IEEE FP32 guard (`allow_tf32=False`), verifies SHA-256 checksums on startup with automatic fallback to `exp5_focal_g3_wt_best.pt` (or optional `legacy_cnn` rollback), and aggregates crop predictions (`raw_all_detections_mean_prob`) while reporting `num_faces`, `num_sampled_frames`, `face_detection_coverage`, and `prediction_entropy`.
 
+#### Experiment 4 — Class-Balanced ResNet18 Training
+
+The repository includes a separate Experiment 4 training pipeline to evaluate an alternative facial emotion recognition model.
+
+- **Training script:** [`facial_emotion/train_resnet18_exp4.py`](facial_emotion/train_resnet18_exp4.py)
+- **Architecture:** ResNet18 trained from scratch (`weights=None`).
+- **Class balancing:** Weighted sampling using inverse class-frequency weighting with an exponent of `-0.35`.
+- **Evaluation:** Video-level validation using majority voting over crop predictions.
+- **Default epochs:** 25.
+- **Batch size:** 64.
+- **Validation batch size:** 128.
+- **Learning rate:** `0.0001`.
+- **Early stopping:** Patience of 7 epochs.
+- **Random seed:** 42.
+- **Output directory:** `models/facial_emotion/exp4/` (default).
+
+**Dataset Requirements:**
+
+The training pipeline requires the following prepared dataset files:
+
+- `facial_train_combined.npz`
+- `video_level_split.npz`
+
+These files must be prepared separately and are not included in the repository.
+
+**Run Experiment 4:**
+
+```bash
+python facial_emotion/train_resnet18_exp4.py --data path/to/facial_train_combined.npz --split path/to/video_level_split.npz
+```
+
+**Optional Training Arguments:**
+
+`--epochs`, `--batch-size`, `--val-batch-size`, `--workers`, `--lr`, `--patience`, `--seed`, and `--out`.
+
+*Note: Experiment 4 is an additional training experiment. It does not automatically replace the existing ResNet18 V2 inference checkpoint.*
+
+
 ### B. Quality-Gated Multimodal Fusion (`api/fusion.py`, `api/multimodal_extension.py`)
 
 Instead of training an unconstrained black-box fusion network that could let noisy acoustic/visual frames overwrite clear linguistic evidence, fusion uses a deterministic, auditable two-stage engine ([`ExtendedMultimodalFusionEngine`](api/multimodal_extension.py)):

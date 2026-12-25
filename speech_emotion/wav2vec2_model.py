@@ -24,7 +24,7 @@ from sklearn.metrics import (
     recall_score,
 )
 
-from calibration_utils import (
+from speech_emotion.calibration_utils import (
     apply_logit_calibration,
     load_logit_calibration,
     resolve_calibration_path,
@@ -107,10 +107,9 @@ def trim_leading_trailing_silence(
     if frame_len <= 0 or hop_len <= 0 or n < frame_len:
         return waveform, {"trimmed": False, "orig_sec": orig_sec, "kept_sec": orig_sec}
 
-    n_frames = 1 + (n - frame_len) // hop_len
-    idx = np.arange(frame_len)[None, :] + (np.arange(n_frames) * hop_len)[:, None]
-    frames = waveform[idx]
-    rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-18)
+    frames = np.lib.stride_tricks.sliding_window_view(waveform, frame_len)[::hop_len]
+    sq_sum = np.einsum("ij,ij->i", frames.astype(np.float64, copy=False), frames.astype(np.float64, copy=False))
+    rms = np.sqrt((sq_sum / float(frame_len)) + 1e-18)
     frame_db = 20.0 * np.log10(rms)
 
     peak_db = float(np.percentile(frame_db, 95))
