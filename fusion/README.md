@@ -3,9 +3,8 @@
 Decision-level fusion of the text, speech and face emotion models. Owner: Alok.
 Integration contract: see "Interface" below. Design of the text-model policy: [`DESIGN_partial_support.md`](DESIGN_partial_support.md).
 
-> **Status.** Verified: the code, by unit tests on synthetic inputs. Real predictions exist for all three modalities (all three as exported by their
-> owners: text, speech, and face from PR #1), and the real-data fusion results are in
-> "First results on real predictions". Every performance number in the *simulated* sections says nothing about MELD or CMU-MOSEI.
+> **Status.** The code is tested on synthetic inputs. Current results on the team's real predictions are in [`RESULTS.md`](RESULTS.md) and
+> "Current results" below. Sections marked as simulated say nothing about MELD or CMU-MOSEI performance.
 
 ## Interface
 
@@ -138,7 +137,43 @@ threshold from in-sample instead of out-of-fold scores gave the same thresholds 
 model; the grouped procedure matters when more is fitted on dev, and costs nothing. This is text only: nothing is known yet about the fused
 output with audio and face.
 
+Summary for the report: [`RESULTS.md`](RESULTS.md).
+
+## Current results: text + speech + face (all current team files)
+
+Inputs: text = DistilBERT (`models/text_emotion/distilbert_power_05/probabilities/`), speech = acoustic-only model
+(`features/fusion/speech_*`), face = Exp4 (`features/fusion/visual_*`, commit `21d7270`). Test set: 2,610 utterances.
+Declared class prior for text: proportional to the square root of the MELD train frequencies (its loss weights use power 0.5);
+speech and face are left `uniform`. Saved in `results/config_v1.json`; full output in `results/real_eval_v1_declared_text_prior.json`.
+Selected on dev: log pooling with agreement weighting.
+
+| test | accuracy | macro-F1 |
+|---|---|---|
+| text alone | 0.604 | 0.438 |
+| speech alone | 0.531 | 0.299 |
+| face alone (2,602 utterances) | 0.404 | 0.135 |
+| equal-weight average | 0.616 | 0.379 |
+| this package | 0.631 | 0.442 |
+| app's rule-based fusion (`api/`) | 0.610 | 0.443 |
+
+* Accuracy is higher than text alone and the equal-weight average; macro-F1 is **level with text alone** and with the app's rules.
+* Over the equal-weight average, macro-F1 +0.063 [0.042, 0.086] and accuracy +0.015 [0.000, 0.030].
+* Removing face costs almost nothing (accuracy +0.008 [0.002, 0.014] with it, no macro-F1 gain).
+* **How this setting was chosen:** the first run, with every prior `uniform`, gave accuracy 0.646 / macro-F1 0.408, below text alone
+  on macro-F1. Eight prior declarations were then compared on dev only and the best was scored on test. Because test had already
+  been seen once, treat the margin with caution.
+
+```bash
+python -m fusion.experiments.prepare_team_data --out preds
+python -m fusion.experiments.compare_app_fusion --data preds --config fusion/results/config_v1.json --save fuser.json
+```
+
 ## First results on real predictions (text + speech + face)
+
+> **Out of date for this repository.** These numbers were measured with the earlier text model (TF-IDF + logistic regression),
+> the earlier speech model and the face model from the old repository's pull request #1. The models have since changed, so do not
+> quote these numbers for the current system. To redo them, export new predictions with
+> `python -m fusion.experiments.export_predictions` and run `evaluate_real` on the output.
 
 Inputs: **speech** = `features/fusion/speech_{dev,test}_probabilities.csv` (speech owner; 1,105 of 1,109 dev and 2,606 of 2,610 test utterances);
 **face** = `features/fusion/visual_{dev,test}_probabilities.csv` from the face owner's open pull request #1 (commit `4d0367e`; 1,078 and 2,548 utterances;
