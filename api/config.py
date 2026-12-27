@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from project_config import REPOSITORY_ROOT
+from project_config import REPOSITORY_ROOT, resolve_model_root
 
 PRIMARY_RESNET_SHA256 = "8825d865c70351a38c1da1448d9b6c087a0fe090ad586851edf0342fc4761b64"
 PRIMARY_RESNET_V2_SHA256 = "1822ba9dc13a7406c13ad4bd48a7c8be7d309ead286cbe40352525bf85c1211a"
@@ -99,7 +99,7 @@ class ApiSettings:
     port: int = field(default_factory=lambda: _int_env("EMOTION_API_PORT", 8000))
     log_level: str = field(default_factory=lambda: _str_env("EMOTION_API_LOG_LEVEL", "INFO").upper())
     repository_root: Path = REPOSITORY_ROOT
-    model_root: Path = field(default_factory=lambda: _path_env("EMOTION_API_MODEL_ROOT", REPOSITORY_ROOT / "models"))
+    model_root: Path = field(default_factory=resolve_model_root)
     text_model_dir: Path | None = None
     audio_model_dir: Path | None = None
     facial_backend: str = field(default_factory=lambda: _str_env("EMOTION_API_FACIAL_BACKEND", "resnet18").lower())

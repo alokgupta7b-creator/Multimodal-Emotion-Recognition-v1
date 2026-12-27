@@ -88,10 +88,7 @@ Use acoustic mode for independent evidence alongside a text model. Count speech 
 
 Top-1 accuracy across all 2,610 test recordings, including two over the duration limit that counted as misses.
 
-| Model | Accuracy |
-|---|---:|
-| D_audio (Acoustic) | 53.03% |
-| E_plus_gate (Acoustic + ASR) | 55.06% |
+wah
 
 See [EVALUATION.md](EVALUATION.md) for detailed metrics and confusion matrices.
 

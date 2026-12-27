@@ -6,11 +6,24 @@ current working directory on Windows or Linux.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Dict
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent
+
+
+def resolve_model_root(model_root: str | Path | None = None) -> Path:
+    """Resolve the shared model bundle root from an explicit path or environment."""
+    if model_root is not None:
+        return Path(model_root)
+    configured = os.getenv("EMOTION_API_MODEL_ROOT")
+    if configured is not None and configured.strip():
+        return Path(configured.strip())
+    return REPOSITORY_ROOT / "models"
+
+
 MELD_ROOT = REPOSITORY_ROOT / "datasets" / "MELD"
 MELD_ANNOTATIONS = MELD_ROOT / "annotations"
 MELD_MANIFESTS = MELD_ROOT / "manifests"

@@ -68,7 +68,11 @@ export async function request<T>(
 
   try {
     const normalizedBase = baseUrl.replace(/\/+$/, "");
-    const response = await fetch(`${normalizedBase}${path}`, { ...init, signal: controller.signal });
+    const response = await fetch(`${normalizedBase}${path}`, {
+      ...init,
+      cache: "no-store",
+      signal: controller.signal,
+    });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${response.status})`);
@@ -142,23 +146,18 @@ export type MultimodalPrediction = {
 };
 
 export const FUSION_METHOD_LABELS: Record<string, string> = {
-  text_anchored_class_conditional_bounded_fusion_v1: "Text-Anchored Bounded Fusion",
-  candidate4_plus_validated_resnet18_video_v1: "Adaptive Multimodal Fusion + ResNet18",
-  single_modality_video_resnet18_v1: "Single-Modality ResNet18 Face",
-  single_modality_audio_wav2vec2_v1: "Single-Modality Wav2Vec2 Speech",
-  audio_primary_plus_validated_resnet18_video_v1: "Audio Primary + ResNet18 Video",
+  text_anchored_class_conditional_bounded_fusion_v1: "Text-led combined estimate",
+  candidate4_plus_validated_resnet18_video_v1: "Combined estimate",
+  single_modality_video_resnet18_v1: "Face-only estimate",
+  single_modality_audio_wav2vec2_v1: "Speech-only estimate",
+  audio_primary_plus_validated_resnet18_video_v1: "Speech-led combined estimate",
 };
 
 export function formatFusionMethod(method?: string | null): string {
-  if (!method) return "Adaptive Multimodal Fusion";
+  if (!method) return "Combined estimate";
   const mapped = FUSION_METHOD_LABELS[method];
   if (mapped) return mapped;
-  return method
-    .replace(/candidate\s*\d*_?/gi, "adaptive_")
-    .replace(/candidate/gi, "adaptive")
-    .replaceAll("_", " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return "Combined estimate";
 }
 
 export const predictMultimodal = (

@@ -21,13 +21,15 @@ from calibration_utils import (
     load_logit_calibration,
     resolve_calibration_path,
 )
-from facial_emotion.config import DEFAULT_IMAGE_SIZE, EMOTION_CLASSES, FACIAL_MODEL_ROOT
+from facial_emotion.config import DEFAULT_IMAGE_SIZE, EMOTION_CLASSES
 from facial_emotion.mtcnn_detector import (
+    MtcnnFaceDetection,
     MtcnnFaceDetector,
     sample_video_frames,
     track_mtcnn_detections,
 )
 from facial_emotion.remediation import NormalizationType, remediated_preprocess_face_crops
+from project_config import resolve_model_root
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,7 @@ PRIMARY_CHECKPOINT_SHA256 = "8825d865c70351a38c1da1448d9b6c087a0fe090ad586851edf
 FALLBACK_CHECKPOINT_SHA256 = "4830ac8409e73da149b4eaf169679f2c2b95322316a411751f0567ac478bc9b0"
 PRIMARY_MODEL_IDENTIFIER = "facial-resnet18-ce-v1"
 FALLBACK_MODEL_IDENTIFIER = "facial-resnet18-focal-v1"
-DEFAULT_RESNET_DIR = FACIAL_MODEL_ROOT / "resnet18"
+DEFAULT_RESNET_DIR = resolve_model_root() / "facial_emotion" / "resnet18"
 DEFAULT_PRIMARY_CHECKPOINT = DEFAULT_RESNET_DIR / "exp5_ce_weighted_best.pt"
 DEFAULT_FALLBACK_CHECKPOINT = DEFAULT_RESNET_DIR / "exp5_focal_g3_wt_best.pt"
 DEFAULT_TEMPORAL_POOLING = "raw_all_detections_mean_prob"
@@ -103,6 +105,16 @@ def preprocess_resnet_face_crops(
         normalization=NormalizationType.IMAGENET,
         device=device,
     )
+
+
+def _summarize_face_quality(detections: Sequence[MtcnnFaceDetection]) -> dict[str, float]:
+    if not detections:
+        raise ValueError("Face quality summary requires at least one detection.")
+    return {
+        "mean_face_detection_confidence": float(np.mean([det.confidence for det in detections])),
+        "mean_face_sharpness": float(np.mean([det.sharpness for det in detections])),
+        "mean_face_brightness": float(np.mean([det.brightness for det in detections])),
+    }
 
 
 def _validate_and_load_checkpoint(
@@ -452,6 +464,13 @@ class ResNetFacialEmotionPredictor:
         coverage = float(frames_with_faces / max(1, num_sampled))
         primary_track_crops = len(track_positions)
         total_detections = len(raw_crops)
+        if chosen_pooling == "raw_all_detections_mean_prob":
+            quality_detections = [det for frame_detections in per_frame_dets for det in frame_detections]
+        else:
+            quality_detections = [item[2] for item in selected_items]
+        if not quality_detections:
+            quality_detections = [det for frame_detections in per_frame_dets for det in frame_detections]
+        face_quality = _summarize_face_quality(quality_detections)
 
         return {
             "predicted_label": EMOTION_CLASSES[pred_idx],
@@ -469,6 +488,7 @@ class ResNetFacialEmotionPredictor:
             "num_sampled_frames": num_sampled,
             "face_detection_coverage": coverage,
             "prediction_entropy": entropy,
+            **face_quality,
             "inference_latency_ms": float(total_ms),
             "frame_accounting": {
                 "total_video_frames": decoded["total_video_frames"],

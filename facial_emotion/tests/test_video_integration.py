@@ -20,6 +20,7 @@ from facial_emotion.mtcnn_detector import (
 from facial_emotion.resnet_predictor import (
     SUPPORTED_POOLING_METHODS,
     ResNetFacialEmotionPredictor,
+    _summarize_face_quality,
     aggregate_crop_outputs,
 )
 
@@ -69,6 +70,22 @@ def test_all_supported_pooling_methods_return_finite_normalized_seven_class_prob
         assert np.isfinite(probs).all()
         assert np.all(probs >= 0.0)
         assert float(probs.sum()) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_face_quality_summary_reports_confidence_sharpness_and_brightness():
+    summary = _summarize_face_quality(
+        [
+            _det(0, 0, 30, 40, conf=0.92, sharp=40.0),
+            _det(10, 10, 35, 45, conf=0.98, sharp=80.0),
+        ]
+    )
+    assert summary == {
+        "mean_face_detection_confidence": pytest.approx(0.95),
+        "mean_face_sharpness": pytest.approx(60.0),
+        "mean_face_brightness": pytest.approx(128.0),
+    }
+    with pytest.raises(ValueError, match="at least one detection"):
+        _summarize_face_quality([])
 
 
 def test_corrupt_and_blank_video_handling(tmp_path):

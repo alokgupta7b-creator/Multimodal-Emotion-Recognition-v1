@@ -1,6 +1,6 @@
 # Multimodal Emotion Recognition System (Text, Speech, and Facial Video)
 
-An end-to-end multimodal conversational emotion recognition application that predicts **7 canonical emotions** (`anger`, `disgust`, `fear`, `joy`, `neutral`, `sadness`, `surprise`) across **text**, **speech audio (`.wav`)**, and **facial video (`.mp4` / `.webm`)** using fine-tuned deep learning models, post-hoc probability calibration, quality-gated multimodal fusion, a FastAPI backend, and a React + TypeScript web studio.
+An end-to-end multimodal conversational emotion recognition application that predicts **7 canonical emotions** (`anger`, `disgust`, `fear`, `joy`, `neutral`, `sadness`, `surprise`) across **text**, **speech audio (`.wav`)**, and **facial video (`.mp4` / `.webm`)** using trained deep learning models, post-hoc probability calibration, quality-gated multimodal fusion, a FastAPI backend, and a React + TypeScript web studio.
 
 ---
 
@@ -34,6 +34,7 @@ The system separates training/benchmarking pipelines from the real-time serving 
    - **Checkpoint:** [`models/speech_emotion/wav2vec2_v2/best/`](models/speech_emotion/wav2vec2_v2/best/config.json) (`Wav2Vec2ForSequenceClassification` over `wav2vec2-base`, `hidden_size=768`, `classifier_proj_size=256`, trained with `LogitAdjustedCELoss`)
    - **Calibration:** [`models/speech_emotion/wav2vec2_v2/best/calibration.json`](models/speech_emotion/wav2vec2_v2/best/calibration.json) applies `temp_plus_l2_bias` (`T = 1.1956`, `regularization = 0.05`) fitted on unpadded `batch_size=1` `dev_cal` logits to match live runtime inference 1:1.
    - **Implementation:** Loads 16 kHz mono PCM WAV audio (`<= 60.0 s`, RMS `>= -60.0 dB`), trims leading/trailing silence (`trim_leading_trailing_silence()`), bounds processed speech to `8.0 s` (`preprocess_speech_waveform()`), enforces `return_attention_mask=True`, and surfaces acoustic telemetry (`audio_duration_s`, `processed_duration_s`, `trimmed_silence_s`, `audio_rms_db`, `low_volume_warning`).
+   - **Missing-checkpoint fallback:** If the fine-tuned V2 directory is unavailable, the API uses [`api/model_registry.py`](api/model_registry.py)'s `FrozenWav2Vec2AudioPredictor` with `models/speech_emotion/wav2vec2_frozen_meld/linear_head.joblib`. The head is trained by [`scripts/train_wav2vec2_frozen_head.py`](scripts/train_wav2vec2_frozen_head.py) on MELD training audio over frozen `facebook/wav2vec2-base` embeddings; it is uncalibrated and must be judged by its held-out `dev_metrics.json`, not assumed equivalent to V2. The backbone must already be present in the local Hugging Face cache or configured with `EMOTION_API_WAV2VEC2_BACKBONE`; inference remains offline.
 
 3. **Facial Emotion Recognition (`MTCNN + ResNet18 V2 + Calibration`)**
    - **Modules:** [`facial_emotion/mtcnn_detector.py`](facial_emotion/mtcnn_detector.py) & [`facial_emotion/resnet_predictor.py`](facial_emotion/resnet_predictor.py) (`ResNetFacialEmotionPredictor`)
@@ -85,14 +86,15 @@ Instead of training an unconstrained black-box fusion network that could let noi
 
 1. **Text-Anchored Protected Class Safeguard:** When Text predicts subtle/minority classes (`fear`, `disgust`, `sadness`, `joy`), Text authority is preserved (`w_text = 1.0` before optional video check).
 2. **Acoustic Synergy Injection:** When Text is non-protected (e.g., `neutral`) and Speech strongly predicts `anger` or `surprise` with margin $M_a = p_a[\text{pred}] - p_a[\text{neutral}] > 0.20$, Speech receives bounded weight $\lambda_a = \min(0.40, 1.50 \cdot M_a)$.
-3. **Quality-Gated Visual Blend:** When Video passes quality checks (`face_detection_coverage >= 0.40` and `prediction_entropy <= 1.85`), calibrated facial probabilities receive bounded weight `w_v = 0.08` (rescaling Text/Audio weights by `0.92`); if Video fails quality thresholds, it is kept as advisory telemetry with `w_v = 0.0`.
-4. **No-Text Fallbacks:** Supports `Audio` only, `Video` only, and `Audio + Video` seamlessly without fabricating placeholder probability vectors.
+3. **Insufficient-Speech Gate:** Audio is assessed for active speech, SNR, clipping, and signal quality. If another modality is available and the assessor detects insufficient speech, the audio estimate remains visible individually but is excluded from fusion; single-modality audio keeps its estimate with quality warnings.
+4. **Quality-Gated Visual Blend:** When Video passes quality checks (`face_detection_coverage >= 0.40` and `prediction_entropy <= 1.85`), calibrated facial probabilities receive bounded weight `w_v = 0.08` (rescaling Text/Audio weights by `0.92`); if Video fails quality thresholds, it is kept as advisory telemetry with `w_v = 0.0`. Detection confidence, crop sharpness, and brightness are also returned as diagnostics, not extra fusion thresholds.
+5. **No-Text Fallbacks:** Supports `Audio` only, `Video` only, and `Audio + Video` without fabricating placeholder probability vectors.
 
 ### C. Backend Hardening & Frontend Studio (`api/`, `frontend/`)
 
 - **FastAPI Backend (`api/app.py`, `api/model_registry.py`, `api/validation.py`):**
   - Thread-safe lazy/eager `ModelRegistry` with per-modality `RLock`s and `/health`, `/ready`, `/models/status`, `/metrics`.
-  - Streaming upload size enforcement (`50 MB` / `52,428,800` bytes, `HTTP 413`), text cap (`20,000` chars), `RIFF/WAVE` & `MP4/WebM` magic-byte verification (`HTTP 415`), silent/no-face guards (`HTTP 422`), sliding-window rate limiting (`120` requests / `60 s`, `HTTP 429`), request timeouts (`60 s`, `HTTP 504`), security headers (`nosniff`, `DENY`, `no-store`), and `finally`-block deletion of randomized OS temp files.
+  - Streaming upload size enforcement (`50 MB` / `52,428,800` bytes, `HTTP 413`), text cap (`20,000` chars), `RIFF/WAVE` & `MP4/WebM` magic-byte verification (`HTTP 415`), silent/no-face guards (`HTTP 422`), audio SNR/clipping/speech-activity diagnostics, face confidence/sharpness/brightness diagnostics, sliding-window rate limiting (`120` requests / `60 s`, `HTTP 429`), request timeouts (`60 s`, `HTTP 504`), security headers (`nosniff`, `DENY`, `no-store`), and `finally`-block deletion of randomized OS temp files.
 - **React + Vite Studio (`frontend/src/App.tsx`, `LiveCapture.tsx`, `api.ts`, `media.ts`):**
   - Four interactive modes: **Multimodal**, **Text**, **Speech Audio**, and **Facial Video**.
   - Client-side `50 MB` upload check, duplicate-request lock (`inFlightRef`), 60 s `AbortController` timeouts with Retry recovery, live microphone RMS dB guidance with browser-side 16 kHz PCM WAV encoding, camera device selector with explicit local-processing consent notice, 1-decimal probability bars (`formatProbabilityPercent`), and `"Low-confidence estimate (<45%)"` advisory notices.
@@ -133,6 +135,25 @@ pip install -r requirements-dev.txt
 pip install facenet-pytorch==2.5.3 Pillow
 ```
 
+### Model checkpoint location
+The API defaults to `<repository>\models` and expects this deployed checkpoint layout:
+
+- `text_emotion\distilbert\best`
+- `speech_emotion\wav2vec2_v2\best`
+- `speech_emotion\wav2vec2_frozen_meld\linear_head.joblib` (fallback head when V2 is absent)
+- `facial_emotion\resnet18_v2\resnet18_v2_best.pt`
+
+Model checkpoints are not guaranteed to be present in a source checkout. If your artifacts are stored in a separate bundle, set `EMOTION_API_MODEL_ROOT` to the bundle's absolute path before starting the API. The bundle must contain the same relative layout; no checkpoints need to be copied into the repository. You can instead set `EMOTION_API_TEXT_MODEL_DIR`, `EMOTION_API_AUDIO_MODEL_DIR`, and `EMOTION_API_VIDEO_MODEL_PATH` individually when the artifacts are in different locations. Experiment/candidate outputs are not selected automatically.
+
+PowerShell example:
+```powershell
+$env:EMOTION_API_MODEL_ROOT = 'C:\path\to\model-bundle'
+$env:EMOTION_API_DEVICE = 'cpu'
+$env:EMOTION_API_FAIL_ON_MISSING_MODELS = '1'
+$env:EMOTION_API_ALLOWED_ORIGINS = 'http://localhost:5173,http://127.0.0.1:5173'
+```
+Use the same PowerShell session to start Uvicorn so it inherits these values. Strict startup mode makes missing or unloadable checkpoints a startup error instead of serving a degraded API. CORS origins are exact; keep this list aligned with the hostname used to open Vite.
+
 ### 2. Start the FastAPI Backend
 ```powershell
 $env:KMP_DUPLICATE_LIB_OK="TRUE"
@@ -159,7 +180,7 @@ Open **`http://localhost:5173`** in your browser. *(Browser microphone/camera pe
 | `GET` | `/models/status` | Active device, identifier, calibration status, and SHA-256 metadata per modality |
 | `GET` | `/metrics` | Prometheus-compatible request, latency, and modality counters (`api/telemetry.py`) |
 | `POST` | `/predict/text` | DistilBERT prediction from JSON `{"text": "..."}` (max 20,000 chars) |
-| `POST` | `/predict/audio` | Wav2Vec2 V2 calibrated prediction from `RIFF/WAVE` `.wav` upload (max 50 MB, `<= 60 s`) |
+| `POST` | `/predict/audio` | Wav2Vec2 V2 calibrated prediction, or the uncalibrated MELD-trained frozen-backbone fallback, from `RIFF/WAVE` `.wav` upload (max 50 MB, `<= 60 s`) |
 | `POST` | `/predict/video` | MTCNN + ResNet18 V2 calibrated prediction from `.mp4` / `.webm` upload (max 50 MB, `<= 60 s`) |
 | `POST` | `/predict/multimodal` | Unified fusion across any combination of `text`, `file` (audio), and `video` |
 
@@ -179,8 +200,11 @@ All post-remediation calibration and integration improvements were evaluated on 
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | **Text (`DistilBERT`)** | MELD `test` (`2,610`, Phase 16) / `full_dev` (`1,108`) | `63.10%` / `60.11%` | `41.55%` / `42.05%` | `60.77%` / `57.00%` | `0.1174` (`dev`) |
 | **Speech (`Wav2Vec2_v2` + `bs=1 reg=0.05` Cal)** | MELD `full_dev` (`1,107`) | `49.86%` | `30.73%` | `47.07%` | `0.0310` |
+| **Speech fallback (frozen Wav2Vec2 + MELD head, uncalibrated)** | MELD `dev` (`1,105`) | `17.92%` | `14.70%` | `20.13%` | n/a |
 | **Facial (`ResNet18_v2` + Prior/Temp Cal)** | MELD `full_dev` (`1,102`) | `38.66%` | `18.06%` | `33.29%` | `0.0531` |
 | **Multimodal (`Text + Audio + Video`)** | MELD `full_dev` (`1,108`) | **`60.74%`** | **`42.55%`** | **`57.63%`** | **`0.0655`** |
+
+The frozen-backbone fallback is retained for environments without the fine-tuned V2 checkpoint, but its held-out MELD performance is weak and its confidence is uncalibrated. Prefer the V2 checkpoint for reliable speech inference; do not interpret the fallback's individual predictions as guaranteed emotion labels. To reproduce its training and evaluation, run `python scripts/train_wav2vec2_frozen_head.py --per-class 350 --batch-size 16` with prepared MELD audio and a local `facebook/wav2vec2-base` checkpoint.
 
 ### Run Automated Verification
 ```powershell
@@ -206,7 +230,8 @@ Latest verified suite run: **`314 passed, 0 failed, 0 skipped`** (plus frontend 
 ├── models/                     # Saved checkpoints, SHA-256 manifests & calibration JSONs
 ├── datasets/
 │   ├── MELD/                   # Conversational Emotion Recognition (13,708 utterances, 7 emotions)
-│   └── CMU-MOSEI/              # Monologue multimodal benchmark infrastructure & tests
+│   ├── CMU-MOSEI/              # Monologue multimodal benchmark infrastructure & tests
+│   └── CMU-MOSI/               # Separate three-class sentiment preparation and acoustic candidate training
 ├── deploy/                     # Nginx, Caddy & Prometheus/Grafana staging configs
 ├── scripts/                    # Dataset prep, validation benchmarks & E2E verification scripts
 ├── docs/                       # Architecture diagrams, phase reports & investigation/recovery logs
@@ -220,12 +245,13 @@ Latest verified suite run: **`314 passed, 0 failed, 0 skipped`** (plus frontend 
 
 ## 7. Datasets & Academic Citations
 
-All raw media files and large feature caches are excluded from Git version control. Prepare local benchmark data using the dataset guides in [`datasets/MELD/`](datasets/MELD/) and [`datasets/CMU-MOSEI/`](datasets/CMU-MOSEI/):
+All raw media files and large feature caches are excluded from Git version control. Prepare local benchmark data using the dataset guides in [`datasets/MELD/`](datasets/MELD/), [`datasets/CMU-MOSEI/`](datasets/CMU-MOSEI/), and [`datasets/CMU-MOSI/`](datasets/CMU-MOSI/):
 
 | Dataset | Discourse Context | Segments | Emotion Schema | Reference |
 | :--- | :--- | :---: | :--- | :--- |
 | **MELD** | Multi-party dialogue (*Friends*) | 13,708 utterances (1,433 dialogues) | 7 categorical (`anger`, `disgust`, `fear`, `joy`, `neutral`, `sadness`, `surprise`) | [MELD Dataset Card](datasets/MELD/dataset_card.md) |
 | **CMU-MOSEI** | In-the-wild monologues (YouTube) | 23,453 segments (3,294 videos) | 6 continuous intensities + continuous sentiment `[-3, +3]` | [CMU-MOSEI Dataset Card](datasets/CMU-MOSEI/dataset_card.md) |
+| **CMU-MOSI** | Opinion video clips | 2,199 clips (official split assignments) | Continuous sentiment `[-3, +3]`; separate negative/neutral/positive acoustic task | [CMU-MOSI preparation guide](datasets/CMU-MOSI/README.md) |
 
 ```bibtex
 @inproceedings{poria-etal-2019-meld,

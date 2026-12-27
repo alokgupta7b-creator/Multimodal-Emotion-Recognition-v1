@@ -438,7 +438,7 @@ export function LiveAudioCapture({
                 ? "Speech captured — listen below"
                 : "Capture live speech via microphone"}
             </p>
-            <p className="text-[10px] text-slate-500">
+            <p className="text-[10px] text-slate-400">
               {recording
                 ? `Recording ${formatDuration(seconds)} / ${formatDuration(MAX_AUDIO_SECONDS)}`
                 : file
@@ -547,7 +547,7 @@ export function LiveAudioCapture({
           ) : audioLevelReport?.isLowVolume ? (
             <p className="text-[11px] text-amber-200">
               Low microphone volume detected ({audioLevelReport.rmsDb.toFixed(1)} dB RMS). You can still
-              analyze it, or re-record closer to the mic for clearer acoustic prosody.
+              analyze it, or re-record closer to the mic for clearer speech audio.
             </p>
           ) : null}
         </div>
@@ -908,8 +908,8 @@ export function LiveVideoCapture({
           <div className="flex flex-col items-center px-4 text-center">
             <Video size={28} className="mb-3 text-cyan" />
             <p className="text-sm font-semibold text-white">Capture live face video &amp; audio</p>
-            <p className="mt-1 text-xs text-slate-500">
-              Preview camera, record your clip, watch &amp; listen, then analyze facial emotion.
+            <p className="mt-1 text-xs text-slate-400">
+              Preview the camera, record a clip, then review it before analysis.
             </p>
           </div>
         )}

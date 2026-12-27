@@ -29,6 +29,7 @@ from speech_emotion.calibration_utils import (
     load_logit_calibration,
     resolve_calibration_path,
 )
+from speech_emotion.enhancement import assess_audio_quality
 from project_config import MELD_MANIFESTS
 from speech_emotion.audio_loader import load_audio
 from speech_emotion.model.label_mapping import MELD_CLASS_NAMES
@@ -382,6 +383,7 @@ class Wav2Vec2Predictor:
         waveform, metadata = load_audio(audio_path, target_sr=16000, mono=True, min_duration=0.05)
         if not metadata.is_valid:
             raise ValueError(f"Invalid audio: {metadata.status} ({metadata.reason})")
+        audio_quality = assess_audio_quality(waveform, sample_rate=16000)
         processed, prep_meta = preprocess_speech_waveform(
             waveform,
             sample_rate=16000,
@@ -413,5 +415,11 @@ class Wav2Vec2Predictor:
             "prediction_entropy": entropy,
             "calibrated": self.calibration is not None,
             "calibration_method": self.calibration.method if self.calibration is not None else None,
+            "audio_quality_score": audio_quality.audio_quality_score,
+            "estimated_snr_db": audio_quality.estimated_snr_db,
+            "clipping_ratio": audio_quality.clipping_ratio,
+            "speech_duration_s": audio_quality.speech_duration_s,
+            "speech_ratio": audio_quality.speech_ratio,
+            "has_insufficient_speech": float(audio_quality.has_insufficient_speech),
             **prep_meta,
         }

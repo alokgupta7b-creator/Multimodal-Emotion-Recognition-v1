@@ -18,6 +18,11 @@ from speech_emotion.training.mosei_data import (
     MOSEIDataLoader,
     harmonize_mosei_emotion,
 )
+from speech_emotion.training.mosi_data import (
+    MOSI_SENTIMENT_CLASSES,
+    MOSIDataConfig,
+    MOSIDataLoader,
+)
 
 __all__ = [
     "COVAREP_FEATURE_DIM",
@@ -31,6 +36,9 @@ __all__ = [
     "MOSEI_TO_CANONICAL_EMOTION",
     "MOSEIDataConfig",
     "MOSEIDataLoader",
+    "MOSI_SENTIMENT_CLASSES",
+    "MOSIDataConfig",
+    "MOSIDataLoader",
     "SERModelTrainer",
     "TrainingConfig",
     "compute_metrics",

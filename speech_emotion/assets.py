@@ -1,4 +1,4 @@
-"""Locate the private, verified speech bundle independently of the repository."""
+i"""Locate the private, verified speech bundle independently of the repository."""
 import hashlib
 import os
 from pathlib import Path

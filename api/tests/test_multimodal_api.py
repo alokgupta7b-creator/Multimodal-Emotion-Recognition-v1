@@ -14,19 +14,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.app import app
-from project_config import MELD_PREPARED_ROOT
+from project_config import MELD_MANIFESTS, MELD_PREPARED_ROOT
 from speech_emotion.model.label_mapping import MELD_CLASS_NAMES
 
 
 def _dev_audio_fixture() -> Path:
-    """Find a verified development audio fixture from the prepared manifest."""
-    manifest = MELD_PREPARED_ROOT / "reports" / "dev" / "audio_manifest.csv"
+    """Find an existing development audio fixture from the repository manifest."""
+    manifest = MELD_MANIFESTS / "dev_manifest.csv"
     with manifest.open(newline="", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
-            if row.get("audio_status") == "ok":
-                path = Path(row.get("output_path", ""))
-                if path.is_file():
-                    return path
+            path = MELD_PREPARED_ROOT / row["audio_path"]
+            if path.is_file():
+                return path
     raise AssertionError("No valid development audio fixture found.")
 
 

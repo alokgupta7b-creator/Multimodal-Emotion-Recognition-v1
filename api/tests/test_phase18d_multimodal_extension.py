@@ -52,8 +52,9 @@ def _write_test_mp4(path: Path, frames: int = 12, fps: float = 12.0) -> Path:
 
 
 class _FakeRegistry:
-    def __init__(self, video_mode: str = "valid") -> None:
+    def __init__(self, video_mode: str = "valid", audio_insufficient_speech: bool = False) -> None:
         self.video_mode = video_mode
+        self.audio_insufficient_speech = audio_insufficient_speech
         self.text_probs = _uniform_plus(3, 0.70)  # Joy
         self.audio_probs = _uniform_plus(0, 0.65)  # Anger
         self.video_probs = _uniform_plus(6, 0.62)  # Surprise
@@ -80,6 +81,12 @@ class _FakeRegistry:
                 "rms": 0.15,
                 "sample_rate": 16000,
                 "is_silent": False,
+                "audio_quality_score": 0.6,
+                "estimated_snr_db": 12.0,
+                "clipping_ratio": 0.01,
+                "speech_duration_s": 0.7,
+                "speech_ratio": 0.7,
+                "has_insufficient_speech": float(self.audio_insufficient_speech),
             }
         if modality == "video":
             if self.video_mode == "no_face":
@@ -102,6 +109,9 @@ class _FakeRegistry:
                 "num_sampled_frames": 12,
                 "face_detection_coverage": cov,
                 "prediction_entropy": ent,
+                "mean_face_detection_confidence": 0.95,
+                "mean_face_sharpness": 60.0,
+                "mean_face_brightness": 128.0,
             }
         raise ValueError(f"Unknown modality: {modality}")
 
@@ -225,6 +235,32 @@ def test_multimodal_api_all_combinations_fallbacks_and_cleanup(tmp_path):
         assert d_ta["fusion_method"] == "text_anchored_class_conditional_bounded_fusion_v1"
         assert d_ta["modalities_available"]["audio"] is True
         assert d_ta["modalities_available"]["video"] is False
+        assert d_ta["quality"]["audio_quality_score"] == pytest.approx(0.6)
+        assert d_ta["quality"]["audio_estimated_snr_db"] == pytest.approx(12.0)
+
+        # Insufficient speech remains visible as an individual prediction but is not fused.
+        api_app.app.state.registry = _FakeRegistry(audio_insufficient_speech=True)
+        with wav_path.open("rb") as wf:
+            r_ta_low_audio = client.post(
+                "/predict/multimodal",
+                data={"text": "What on earth are you doing?!"},
+                files={"file": ("sample.wav", wf, "audio/wav")},
+            )
+        assert r_ta_low_audio.status_code == 200
+        d_ta_low_audio = r_ta_low_audio.json()
+        assert d_ta_low_audio["modalities_available"]["audio"] is False
+        assert d_ta_low_audio["modality_weights"]["audio"] == 0.0
+        assert "Insufficient active speech" in d_ta_low_audio["exclusion_reasons"]["audio"]
+        assert d_ta_low_audio["individual_predictions"]["audio"]["quality"]["has_insufficient_speech"] == 1.0
+
+        with wav_path.open("rb") as wf:
+            r_audio_only_low = client.post(
+                "/predict/multimodal",
+                files={"file": ("sample.wav", wf, "audio/wav")},
+            )
+        assert r_audio_only_low.status_code == 200
+        assert r_audio_only_low.json()["modalities_available"]["audio"] is True
+        api_app.app.state.registry = _FakeRegistry(video_mode="valid")
 
         # 3. Text + Video multipart -> extended fusion w_v = 0.08
         with mp4_path.open("rb") as vf:
@@ -239,7 +275,9 @@ def test_multimodal_api_all_combinations_fallbacks_and_cleanup(tmp_path):
         assert d_tv["modalities_available"] == {"text": True, "audio": False, "video": True}
         assert d_tv["modality_weights"]["video"] == pytest.approx(0.08, abs=1e-6)
         assert d_tv["individual_predictions"]["video"]["modality"] == "video"
+        assert d_tv["individual_predictions"]["video"]["quality"]["mean_face_brightness"] == pytest.approx(128.0)
         assert d_tv["quality"]["video_num_faces"] == 10
+        assert d_tv["quality"]["video_mean_face_sharpness"] == pytest.approx(60.0)
 
         # 4. Text + Audio + Video -> all 3 active
         with wav_path.open("rb") as wf, mp4_path.open("rb") as vf:

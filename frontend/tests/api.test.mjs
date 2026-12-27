@@ -247,10 +247,13 @@ test("7. formatFusionMethod removes internal candidate identifiers from UI label
   for (const input of cases) {
     const label = formatFusionMethod(input);
     assert.ok(label.length > 0);
-    assert.doesNotMatch(label, /candidate/i);
+    assert.doesNotMatch(label, /candidate|resnet|wav2vec|distilbert|validated|bounded|conditional|_v\d/i);
   }
-  assert.equal(formatFusionMethod("candidate4_plus_validated_resnet18_video_v1"), "Adaptive Multimodal Fusion + ResNet18");
-  assert.equal(formatFusionMethod("text_anchored_class_conditional_bounded_fusion_v1"), "Text-Anchored Bounded Fusion");
+  assert.equal(formatFusionMethod("candidate4_plus_validated_resnet18_video_v1"), "Combined estimate");
+  assert.equal(formatFusionMethod("text_anchored_class_conditional_bounded_fusion_v1"), "Text-led combined estimate");
+  assert.equal(formatFusionMethod("single_modality_video_resnet18_v1"), "Face-only estimate");
+  assert.equal(formatFusionMethod("single_modality_audio_wav2vec2_v1"), "Speech-only estimate");
+  assert.equal(formatFusionMethod("Candidate_9_custom_branch"), "Combined estimate");
 });
 
 test("8. formatProbabilityPercent matches 1-decimal confidence badge formatting", () => {

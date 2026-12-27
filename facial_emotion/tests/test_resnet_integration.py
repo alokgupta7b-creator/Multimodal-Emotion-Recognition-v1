@@ -28,18 +28,15 @@ from facial_emotion.resnet_predictor import (
     compute_sha256,
     preprocess_resnet_face_crops,
 )
-from project_config import MELD_PREPARED_ROOT
+from project_config import MELD_MANIFESTS, MELD_MEDIA_ROOT, resolve_model_root
 
 
 def _first_dev_video_with_face() -> Path:
-    manifest = MELD_PREPARED_ROOT / "reports" / "dev" / "video_manifest.csv"
+    manifest = MELD_MANIFESTS / "dev_manifest.csv"
     detector = MtcnnFaceDetector(device="cpu")
     with manifest.open(newline="", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
-            if row.get("video_status") != "ok":
-                continue
-            key = "resolved_video_path" if "resolved_video_path" in row else "output_path"
-            candidate = Path(row[key])
+            candidate = MELD_MEDIA_ROOT / row["video_path"]
             if not candidate.is_file():
                 continue
             sampled = sample_video_frames(candidate, n_sample_frames=4)
@@ -55,6 +52,12 @@ def test_primary_and_fallback_checkpoints_match_sha256():
     assert DEFAULT_FALLBACK_CHECKPOINT.is_file()
     assert compute_sha256(DEFAULT_PRIMARY_CHECKPOINT) == PRIMARY_CHECKPOINT_SHA256
     assert compute_sha256(DEFAULT_FALLBACK_CHECKPOINT) == FALLBACK_CHECKPOINT_SHA256
+
+
+def test_model_root_resolver_honors_api_override(monkeypatch, tmp_path):
+    monkeypatch.setenv("EMOTION_API_MODEL_ROOT", str(tmp_path))
+    assert resolve_model_root() == tmp_path
+    assert resolve_model_root(tmp_path / "explicit") == tmp_path / "explicit"
 
 
 def test_startup_fails_on_sha256_mismatch_without_fallback():
@@ -169,6 +172,10 @@ def test_registry_supports_resnet18_default_and_legacy_rollback():
     assert v1_status["loaded"] is True
     assert v1_status["model_identifier"] == PRIMARY_MODEL_IDENTIFIER
     assert v1_status["checkpoint_sha256"] == PRIMARY_CHECKPOINT_SHA256
+
+    haar_cascade = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+    if not haar_cascade.is_file():
+        pytest.skip(f"Legacy CNN requires the unavailable OpenCV Haar cascade: {haar_cascade}")
 
     legacy_reg = ModelRegistry(ApiSettings(device="cpu", facial_backend="legacy_cnn"))
     legacy_reg.load()

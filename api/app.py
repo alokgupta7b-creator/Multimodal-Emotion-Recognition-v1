@@ -38,7 +38,6 @@ from api.validation import (
     validate_content_length,
 )
 from facial_emotion.detector import open_video_capture
-from facial_emotion.mtcnn_detector import VideoDurationExceededError
 from speech_emotion.model.label_mapping import MELD_CLASS_NAMES
 
 logger = logging.getLogger("emotion_api.app")
@@ -158,9 +157,20 @@ def _response(modality: str, result: dict[str, Any], elapsed: float) -> Predicti
             "trimmed_silence_s",
             "audio_rms_db",
             "low_volume_warning",
+            "audio_quality_score",
+            "estimated_snr_db",
+            "clipping_ratio",
+            "speech_duration_s",
+            "speech_ratio",
+            "has_insufficient_speech",
+            "mean_face_detection_confidence",
+            "mean_face_sharpness",
+            "mean_face_brightness",
         )
         if key in result and result[key] is not None
     }
+    if "has_insufficient_speech" in quality:
+        quality["has_insufficient_speech"] = float(quality["has_insufficient_speech"])
     return PredictionResponse(
         predicted_emotion=str(result["predicted_label"]),
         probabilities={str(key): float(value) for key, value in probabilities.items()},
@@ -270,15 +280,12 @@ def _validate_and_predict_file_sync(
             and supports_duration_arg
             and supports_seq_arg
         ):
-            try:
-                result = registry.predict(
-                    modality,
-                    path,
-                    max_video_seconds=active_settings.max_video_seconds,
-                    use_sequential_grab=True,
-                )
-            except VideoDurationExceededError as exc:
-                raise HTTPException(status_code=413, detail="Video exceeds the configured duration limit.") from exc
+            result = registry.predict(
+                modality,
+                path,
+                max_video_seconds=active_settings.max_video_seconds,
+                use_sequential_grab=True,
+            )
             return result, _response(modality, result, started)
 
         capture = open_video_capture(path)
@@ -503,6 +510,13 @@ async def predict_multimodal(request: Request) -> MultimodalPredictionResponse:
 
     audio_probabilities = audio_result["probabilities"] if audio_result is not None else None
     video_probabilities = video_result["probabilities"] if video_result is not None else None
+    if (
+        audio_result is not None
+        and audio_result.get("has_insufficient_speech")
+        and (text_probabilities is not None or video_probabilities is not None)
+    ):
+        audio_probabilities = None
+        audio_exclusion_reason = "Insufficient active speech evidence; audio excluded from fusion."
 
     if text_probabilities is None and audio_probabilities is None and video_probabilities is None:
         reasons = "; ".join(
@@ -534,11 +548,24 @@ async def predict_multimodal(request: Request) -> MultimodalPredictionResponse:
         quality_payload["audio_trimmed_silence_s"] = audio_result.get("trimmed_silence_s")
         quality_payload["audio_low_volume_warning"] = audio_result.get("low_volume_warning")
         quality_payload["audio_prediction_entropy"] = audio_result.get("prediction_entropy")
+        quality_payload["audio_quality_score"] = audio_result.get("audio_quality_score")
+        quality_payload["audio_estimated_snr_db"] = audio_result.get("estimated_snr_db")
+        quality_payload["audio_clipping_ratio"] = audio_result.get("clipping_ratio")
+        quality_payload["audio_speech_duration_s"] = audio_result.get("speech_duration_s")
+        quality_payload["audio_speech_ratio"] = audio_result.get("speech_ratio")
+        quality_payload["audio_has_insufficient_speech"] = float(
+            bool(audio_result.get("has_insufficient_speech"))
+        )
     if video_result is not None:
         quality_payload["video_num_faces"] = video_result.get("num_faces")
         quality_payload["video_num_sampled_frames"] = video_result.get("num_sampled_frames")
         quality_payload["video_face_detection_coverage"] = video_result.get("face_detection_coverage")
         quality_payload["video_prediction_entropy"] = video_result.get("prediction_entropy")
+        quality_payload["video_mean_face_detection_confidence"] = video_result.get(
+            "mean_face_detection_confidence"
+        )
+        quality_payload["video_mean_face_sharpness"] = video_result.get("mean_face_sharpness")
+        quality_payload["video_mean_face_brightness"] = video_result.get("mean_face_brightness")
 
     total_latency_ms = float((time.perf_counter() - started_all) * 1000)
 

@@ -1,10 +1,13 @@
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
+import speech_emotion.wav2vec2_model as wav2vec2_module
 from speech_emotion.wav2vec2_model import (
     WAV2VEC2_ROOT,
     Wav2Vec2Predictor,
@@ -115,6 +118,50 @@ class TestWav2Vec2Preparation(unittest.TestCase):
         self.assertAlmostEqual(sum(res_cal["probabilities"].values()), 1.0, places=5)
         diffs = [abs(res_cal["probabilities"][k] - res_raw["probabilities"][k]) for k in MELD_CLASS_NAMES]
         self.assertGreater(max(diffs), 1e-3)
+
+    def test_prediction_includes_audio_quality_diagnostics(self):
+        import torch
+
+        class FakeExtractor:
+            def __call__(self, waveform, **_kwargs):
+                return {"input_values": torch.from_numpy(waveform[None, :])}
+
+        class FakeModel:
+            def __call__(self, input_values):
+                return SimpleNamespace(logits=torch.zeros((1, len(MELD_CLASS_NAMES))))
+
+        quality = SimpleNamespace(
+            audio_quality_score=0.6,
+            estimated_snr_db=12.0,
+            clipping_ratio=0.01,
+            speech_duration_s=0.7,
+            speech_ratio=0.7,
+            has_insufficient_speech=False,
+        )
+        waveform = np.full(16000, 0.1, dtype=np.float32)
+        with patch.object(
+            wav2vec2_module,
+            "load_audio",
+            return_value=(waveform, SimpleNamespace(is_valid=True)),
+        ), patch.object(wav2vec2_module, "assess_audio_quality", return_value=quality):
+            predictor = Wav2Vec2Predictor.__new__(Wav2Vec2Predictor)
+            predictor.torch = torch
+            predictor.extractor = FakeExtractor()
+            predictor.model = FakeModel()
+            predictor.device = torch.device("cpu")
+            predictor.max_seconds = 8.0
+            predictor.trim_silence = False
+            predictor.model_identifier = "test"
+            predictor.use_attention_mask = False
+            predictor.calibration = None
+            result = predictor.predict_file(Path("unused.wav"))
+
+        self.assertEqual(result["audio_quality_score"], 0.6)
+        self.assertEqual(result["estimated_snr_db"], 12.0)
+        self.assertEqual(result["clipping_ratio"], 0.01)
+        self.assertEqual(result["speech_duration_s"], 0.7)
+        self.assertEqual(result["speech_ratio"], 0.7)
+        self.assertEqual(result["has_insufficient_speech"], 0.0)
 
     def test_p1_calibration_rejects_mismatched_class_order(self):
         import json

@@ -37,10 +37,10 @@ type Tab = "multimodal" | "text" | "audio" | "video";
 type InputMode = "upload" | "live";
 
 const tabs: { id: Tab; label: string; icon: typeof Sparkles; hint: string; category: string }[] = [
-  { id: "multimodal", label: "Multimodal Studio", icon: Sparkles, hint: "Adaptive fusion + ResNet18 facial branch", category: "Adaptive Fusion" },
-  { id: "text", label: "Text", icon: Type, hint: "DistilBERT semantic emotion inference", category: "Words" },
-  { id: "audio", label: "Speech", icon: AudioLines, hint: "Wav2Vec2 acoustic prosody inference", category: "Voice" },
-  { id: "video", label: "Face", icon: Film, hint: "ResNet18 + MTCNN facial emotion inference", category: "Vision" },
+  { id: "multimodal", label: "Multimodal", icon: Sparkles, hint: "Combine the signals you have", category: "Text, speech & face" },
+  { id: "text", label: "Text", icon: Type, hint: "Explore emotion in written words", category: "Words" },
+  { id: "audio", label: "Speech", icon: AudioLines, hint: "Explore emotion in a voice recording", category: "Voice" },
+  { id: "video", label: "Face", icon: Film, hint: "Explore facial cues in a video", category: "Video" },
 ];
 
 function SourceSelect({
@@ -68,10 +68,10 @@ function SourceSelect({
           compact ? "py-1.5 pl-3 pr-8 text-xs font-medium" : "w-full py-2.5 pl-3.5 pr-9 text-xs font-semibold sm:w-64"
         }`}
       >
-        <option value="upload" className="bg-[#0b1526] text-white">
+        <option value="upload" className="bg-white text-slate-900">
           {uploadLabel}
         </option>
-        <option value="live" className="bg-[#0b1526] text-white">
+        <option value="live" className="bg-white text-slate-900">
           {liveLabel}
         </option>
       </select>
@@ -94,24 +94,28 @@ const barColors: Record<Emotion, string> = {
 };
 
 function formatRule(rule?: string | null): { label: string; tone: "cyan" | "coral" | "lavender" | "slate" } {
-  if (!rule) return { label: "Standard Prediction", tone: "slate" };
-  if (rule === "video_only_resnet18") return { label: "ResNet18 Facial Single-Modality", tone: "cyan" };
-  if (rule === "audio_only_fallback") return { label: "Wav2Vec2 Speech Single-Modality", tone: "coral" };
-  if (rule.startsWith("audio_video_")) return { label: "Audio Primary + Calibrated ResNet18 Video", tone: "cyan" };
-  const videoCal = rule.includes("+validated_video_calibrated") ? " + Calibrated Video (0.08)" : rule.includes("+video_advisory_only") ? " + Video Advisory" : "";
+  if (!rule) return { label: "Standard estimate", tone: "slate" };
+  if (rule === "video_only_resnet18") return { label: "Face-only estimate", tone: "cyan" };
+  if (rule === "audio_only_fallback") return { label: "Speech-only estimate", tone: "coral" };
+  if (rule.startsWith("audio_video_")) return { label: "Speech and face combined", tone: "cyan" };
+  const videoCal = rule.includes("+validated_video_calibrated")
+    ? " · face cue included"
+    : rule.includes("+video_advisory_only")
+      ? " · face cue noted"
+      : "";
   const baseRule = rule.split("+")[0];
   if (baseRule.startsWith("protected_class_lockout")) {
     const cls = baseRule.replace("protected_class_lockout_", "");
-    return { label: `Protected Class Lockout (${cls})${videoCal}`, tone: "lavender" };
+    return { label: `Text-led estimate (${cls})${videoCal}`, tone: "lavender" };
   }
   if (baseRule.startsWith("acoustic_synergy")) {
     const cls = baseRule.replace("acoustic_synergy_", "");
-    return { label: `Acoustic Synergy Active (${cls})${videoCal}`, tone: "coral" };
+    return { label: `Speech-informed estimate (${cls})${videoCal}`, tone: "coral" };
   }
   if (baseRule === "text_anchor_default") {
-    return { label: `Text-Anchor Default${videoCal}`, tone: "cyan" };
+    return { label: `Text-led estimate${videoCal}`, tone: "cyan" };
   }
-  return { label: rule, tone: "slate" };
+  return { label: "Adaptive estimate", tone: "slate" };
 }
 
 function UncertaintyNotice({
@@ -126,33 +130,74 @@ function UncertaintyNotice({
     <div
       className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
         lowConfidence
-          ? "border-amber-400/25 bg-amber-400/10 text-amber-200"
-          : "border-white/10 bg-white/5 text-slate-300"
+          ? "border-amber-400/35 bg-amber-50 text-amber-900"
+          : "border-slate-200 bg-slate-50 text-slate-700"
       }`}
     >
       <p className="font-semibold">
-        {lowConfidence ? "Low-confidence estimate (<45%)" : "Probabilistic AI estimate"}
+        {lowConfidence ? "Low confidence — treat with care" : "Emotion estimate"}
       </p>
-      {signalNote && <p className="mt-1 text-[11px] font-medium text-amber-200">{signalNote}</p>}
+      {signalNote && <p className="mt-1 text-[11px] font-medium text-amber-900">{signalNote}</p>}
       <p className="mt-0.5 text-[11px] opacity-90">
-        Emotion scores reflect statistical patterns from training data and may misclassify subtle,
-        sarcastic, or accented expression. Intended for informational exploration only — not a medical
-        or psychological diagnosis.
+        These scores are estimates and may be wrong, especially when cues are subtle or unclear.
+        Not for medical or psychological decisions.
       </p>
     </div>
   );
 }
 
-function getSignalNote(quality?: Record<string, number | null> | null): string | null {
+const qualityLabels: Record<string, string> = {
+  audio_duration_s: "Audio length",
+  processed_duration_s: "Audio analyzed",
+  trimmed_silence_s: "Silence trimmed",
+  audio_rms_db: "Audio level",
+  low_volume_warning: "Low volume",
+  audio_low_volume_warning: "Low volume",
+  estimated_snr_db: "Estimated audio clarity",
+  clipping_ratio: "Clipped audio",
+  speech_duration_s: "Speech detected",
+  speech_ratio: "Speech in clip",
+  has_insufficient_speech: "Enough speech",
+  audio_has_insufficient_speech: "Enough speech",
+  face_detection_coverage: "Face coverage",
+  video_face_detection_coverage: "Face coverage",
+  num_faces: "Face detections",
+  num_sampled_frames: "Frames checked",
+  mean_face_detection_confidence: "Face detection score",
+  mean_face_sharpness: "Face sharpness",
+  mean_face_brightness: "Face brightness",
+  prediction_entropy: "Score spread",
+  video_prediction_entropy: "Score spread",
+  audio_quality_score: "Audio quality",
+  margin_audio: "Speech score gap",
+  audio_margin: "Speech score gap",
+  margin_video: "Face score gap",
+  video_margin: "Face score gap",
+};
+
+function qualityLabel(key: string): string {
+  const normalized = key.replace(/^(audio|video)_/, "");
+  return qualityLabels[key] ?? qualityLabels[normalized] ?? normalized.replaceAll("_", " ");
+}
+
+function getSignalNote(quality?: Record<string, number | null> | null, modality?: string): string | null {
   if (!quality) return null;
   const lowVol = quality.low_volume_warning ?? quality.audio_low_volume_warning ?? 0;
   const cov = quality.face_detection_coverage ?? quality.video_face_detection_coverage ?? null;
+  const insufficientSpeech = quality.has_insufficient_speech ?? quality.audio_has_insufficient_speech ?? 0;
+  const entropy = quality.video_prediction_entropy ?? (modality === "video" ? quality.prediction_entropy : null);
   const notes: string[] = [];
   if (Number(lowVol) >= 0.5) {
-    notes.push("Low speech volume detected (< -40 dB) — acoustic cues may be understated.");
+    notes.push("Low speech volume detected (< -40 dB) — voice cues may be understated.");
+  }
+  if (Number(insufficientSpeech) >= 0.5) {
+    notes.push("Very little active speech detected — the audio emotion estimate may be unreliable.");
   }
   if (cov !== null && Number(cov) < 0.5) {
     notes.push("Partial face visibility across sampled video frames reduced visual stability.");
+  }
+  if (entropy !== null && Number(entropy) > 1.85) {
+    notes.push("Facial expressions vary or are ambiguous across sampled frames.");
   }
   return notes.length > 0 ? notes.join(" ") : null;
 }
@@ -174,6 +219,7 @@ function App() {
   const [retryAction, setRetryAction] = useState<(() => Promise<boolean>) | null>(null);
   const [requestScope] = useState(() => createRequestScope());
   const inFlightRef = useRef(false);
+  const tabButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const refreshStatus = async () => {
     try {
@@ -235,82 +281,120 @@ function App() {
       "Multimodal prediction failed.",
     );
 
+  const selectTab = (nextTab: Tab) => {
+    requestScope.abortActive();
+    setTab(nextTab);
+    setPrediction(null);
+    setMultimodalPrediction(null);
+    setError("");
+    setRetryAction(null);
+  };
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
+    if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    selectTab(tabs[nextIndex].id);
+    tabButtonRefs.current[nextIndex]?.focus();
+  };
+
   const active = tabs.find((item) => item.id === tab)!;
 
   return (
-    <div className="grid-lines min-h-screen">
+    <div className="app-shell min-h-screen">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-cyan focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-ink"
+        className="skip-link sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-cyan focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-ink"
       >
         Skip to main content
       </a>
-      <header className="mx-auto flex max-w-7xl items-center justify-between px-6 py-6 lg:px-10">
+      <header className="app-header mx-auto flex max-w-7xl items-center justify-between px-6 py-5 lg:px-10">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan text-ink">
+          <div aria-hidden="true" className="brand-mark flex h-10 w-10 items-center justify-center rounded-xl bg-cyan text-ink">
             <Sparkles size={21} />
           </div>
           <div>
-            <p className="font-display text-sm font-bold tracking-wide text-white">EMOTION / STUDIO</p>
-            <p className="text-[10px] uppercase tracking-[.2em] text-slate-400">Multimodal intelligence</p>
+            <p className="font-display text-sm font-bold tracking-wide text-white">Emotion Studio</p>
+            <p className="text-xs text-slate-400">Multimodal emotion analysis</p>
           </div>
         </div>
         <div
+          role="status"
           aria-live="polite"
-          className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-300"
+          className={`service-status flex items-center gap-2 rounded-full border px-3 py-2 text-xs ${
+            status?.status === "ready"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : statusError
+                ? "border-rose-200 bg-rose-50 text-rose-800"
+                : "border-slate-200 bg-white text-slate-600"
+          }`}
         >
-          <span className={`h-2 w-2 rounded-full ${status?.status === "ready" ? "bg-cyan shadow-[0_0_10px_#4de1d2]" : "bg-coral"}`} />
-          {status?.status === "ready" ? "API connected" : "Connecting to API"}
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 rounded-full ${
+              status?.status === "ready" ? "bg-emerald-600" : statusError ? "bg-rose-600" : "bg-amber-500"
+            }`}
+          />
+          {status?.status === "ready" ? "Service connected" : statusError ? "Service unavailable" : "Checking service"}
         </div>
       </header>
 
       <main id="main-content" className="mx-auto max-w-7xl px-6 pb-16 lg:px-10">
-        <section className="grid gap-10 pb-12 pt-10 lg:grid-cols-[1.15fr_.85fr] lg:items-end">
+        <section className="hero-section grid gap-8 pb-9 pt-8 lg:grid-cols-[1.05fr_.95fr] lg:items-end">
           <div>
-            <p className="eyebrow mb-5">Reliability-aware adaptive intelligence</p>
-            <h1 className="max-w-3xl font-display text-5xl font-extrabold leading-[1.05] tracking-[-.04em] text-white sm:text-6xl">
-              Read the feeling<br />
-              <span className="text-cyan">behind the signal.</span>
+            <p className="eyebrow mb-3">Emotion analysis</p>
+            <h1 className="max-w-3xl font-display text-4xl font-extrabold leading-tight tracking-[-.035em] text-white sm:text-5xl">
+              Explore the cues<br />
+              <span className="text-cyan">behind a conversation.</span>
             </h1>
             <p className="muted mt-6 max-w-xl text-base">
-              Explore reliability-aware adaptive multimodal fusion and individual single-modality predictors.
-              Text remains authoritative while speech prosody synergistically elevates anger and surprise.
+              Analyze words, voice, and facial cues together or one at a time. Results are estimates and can be wrong.
             </p>
           </div>
-          <div role="tablist" aria-label="Analysis modality" className="panel grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
-            {tabs.map(({ id, label, icon: Icon, category }) => (
+          <div role="tablist" aria-label="Choose an analysis" className="workflow-tabs panel grid grid-cols-2 gap-2 p-2 sm:grid-cols-4">
+            {tabs.map(({ id, label, icon: Icon, category }, index) => (
               <button
                 key={id}
-                role="tab"
-                aria-selected={tab === id}
-                onClick={() => {
-                  requestScope.abortActive();
-                  setTab(id);
-                  setPrediction(null);
-                  setMultimodalPrediction(null);
-                  setError("");
-                  setRetryAction(null);
+                ref={(element) => {
+                  tabButtonRefs.current[index] = element;
                 }}
-                className={`rounded-xl p-4 text-left transition ${
-                  tab === id ? "bg-white/10 text-white shadow-inner" : "text-slate-300 hover:bg-white/5 hover:text-white"
+                id={`tab-${id}`}
+                role="tab"
+                aria-controls="workflow-panel"
+                aria-selected={tab === id}
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => selectTab(id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                className={`workflow-tab rounded-xl p-3 text-left transition ${
+                  tab === id ? "bg-cyan/10 text-white shadow-inner" : "text-slate-300 hover:bg-slate-800 hover:text-white"
                 }`}
               >
-                <Icon size={19} className={tab === id ? "text-cyan" : ""} />
-                <p className="mt-8 text-sm font-semibold">{label}</p>
-                <p className="mt-1 text-[10px] uppercase tracking-wider text-slate-400">{category}</p>
+                <Icon size={18} aria-hidden="true" className={tab === id ? "text-cyan" : ""} />
+                <p className="mt-3 text-sm font-semibold">{label}</p>
+                <p className="mt-0.5 text-[11px] text-slate-400">{category}</p>
               </button>
             ))}
           </div>
         </section>
 
-        <div className="grid gap-6 lg:grid-cols-[1.1fr_.9fr]">
-          <section className="panel min-h-[460px] p-6 sm:p-8">
-            <div className="mb-8 flex items-start justify-between">
+        <div className="workflow-grid grid gap-5 lg:grid-cols-[1.05fr_.95fr]">
+          <section
+            id="workflow-panel"
+            role="tabpanel"
+            aria-labelledby={`tab-${tab}`}
+            aria-busy={loading}
+            className="panel min-h-[420px] p-5 sm:p-7"
+          >
+            <div className="mb-6 flex items-start justify-between gap-4">
               <div>
-                <p className="eyebrow">{active.label}</p>
-                <h2 className="mt-2 font-display text-2xl font-bold text-white">{active.hint}</h2>
+                <p className="eyebrow">{active.label} analysis</p>
+                <h2 className="mt-1 font-display text-xl font-bold text-white sm:text-2xl">{active.hint}</h2>
               </div>
-              <div className="rounded-full bg-cyan/10 p-3 text-cyan">
+              <div aria-hidden="true" className="rounded-xl bg-cyan/10 p-2.5 text-cyan">
                 {tab === "multimodal" ? <Sparkles size={20} /> : tab === "text" ? <Type size={20} /> : tab === "audio" ? <Mic2 size={20} /> : <Video size={20} />}
               </div>
             </div>
@@ -375,9 +459,9 @@ function App() {
         </section>
       </main>
 
-      <footer className="mx-auto flex max-w-7xl flex-col gap-2 px-6 pb-8 text-xs text-slate-400 sm:flex-row sm:justify-between lg:px-10">
-        <span>Phase 19 · Adaptive Multimodal Studio · Non-diagnostic probabilistic estimates</span>
-        <span>Seven-class MELD emotion schema (DistilBERT + Wav2Vec2 + ResNet18)</span>
+      <footer className="app-footer mx-auto flex max-w-7xl flex-col gap-2 px-6 pb-8 text-xs text-slate-400 sm:flex-row sm:justify-between lg:px-10">
+        <span>Emotion Studio · Informational estimates only; not a diagnosis.</span>
+        <span>Seven emotion categories</span>
       </footer>
     </div>
   );
@@ -453,33 +537,34 @@ function MultimodalInput({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Utterance / Dialogue text{" "}
-          <span className="text-slate-500">(Required unless speech or video attached)</span>
+        <label htmlFor="multimodal-text" className="mb-2 block text-sm font-semibold text-slate-200">
+          Conversation text <span className="font-normal text-slate-400">(optional with audio or video)</span>
         </label>
         <textarea
+          id="multimodal-text"
           value={text}
           onChange={(e) => setText(e.target.value)}
           maxLength={20000}
-          placeholder="Enter utterance or dialogue turn (e.g. 'Get out of here right now!')..."
-          className="h-28 w-full resize-none rounded-2xl border border-white/10 bg-ink/60 p-4 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-cyan/60"
+          aria-describedby="multimodal-text-count"
+          placeholder="Type a message or conversation turn…"
+          className="form-control h-28 w-full resize-y rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-cyan"
         />
         <div className="mt-1 flex justify-end">
-          <span className="text-[10px] text-slate-500">{text.length.toLocaleString()} / 20,000 characters</span>
+          <span id="multimodal-text-count" className="text-xs text-slate-400">{text.length.toLocaleString()} / 20,000 characters</span>
         </div>
       </div>
 
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Acoustic speech recording <span className="text-slate-500">(Optional WAV)</span>
+          <label className="block text-sm font-semibold text-slate-200">
+            Speech audio <span className="font-normal text-slate-400">(optional)</span>
           </label>
           <div className="flex items-center gap-3">
             {speechMode === "upload" && audioFile && (
               <button
                 type="button"
                 onClick={() => setAudioFile(null)}
-                className="flex items-center gap-1 text-[11px] text-coral hover:underline"
+                className="flex items-center gap-1 text-xs text-coral hover:underline"
               >
                 <X size={13} /> Remove audio
               </button>
@@ -496,16 +581,17 @@ function MultimodalInput({
         </div>
 
         {speechMode === "upload" ? (
-          <label className="flex h-24 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-ink/40 p-3 text-center transition hover:border-cyan/60 hover:bg-cyan/5">
+          <label className="input-dropzone flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-center transition hover:border-cyan hover:bg-teal-50 focus-within:ring-2 focus-within:ring-cyan focus-within:ring-offset-2 focus-within:ring-offset-white">
             <Volume2 size={20} className="mb-1 text-cyan" />
-            <span className="text-xs font-medium text-white">
-              {audioFile ? audioFile.name : "Attach a WAV audio file (optional for acoustic synergy)"}
+            <span className="text-sm font-medium text-slate-800">
+              {audioFile ? audioFile.name : "Choose a WAV audio file"}
             </span>
-            <span className="text-[10px] text-slate-500">16 kHz mono WAV · max 50 MB</span>
+            <span className="mt-1 text-xs text-slate-500">WAV · up to 50 MB</span>
             <input
               type="file"
               accept=".wav,audio/wav"
-              className="hidden"
+              className="sr-only"
+              aria-label="Choose speech audio file"
               onChange={(e) => {
                 handleSelectAudio(e.target.files?.[0] ?? null);
                 e.currentTarget.value = "";
@@ -525,15 +611,15 @@ function MultimodalInput({
 
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Facial video stream <span className="text-slate-500">(Optional MP4 / WebM)</span>
+          <label className="block text-sm font-semibold text-slate-200">
+            Face video <span className="font-normal text-slate-400">(optional)</span>
           </label>
           <div className="flex items-center gap-3">
             {videoMode === "upload" && videoFile && (
               <button
                 type="button"
                 onClick={() => setVideoFile(null)}
-                className="flex items-center gap-1 text-[11px] text-coral hover:underline"
+                className="flex items-center gap-1 text-xs text-coral hover:underline"
               >
                 <X size={13} /> Remove video
               </button>
@@ -550,16 +636,17 @@ function MultimodalInput({
         </div>
 
         {videoMode === "upload" ? (
-          <label className="flex h-24 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-ink/40 p-3 text-center transition hover:border-cyan/60 hover:bg-cyan/5">
+          <label className="input-dropzone flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-center transition hover:border-cyan hover:bg-teal-50 focus-within:ring-2 focus-within:ring-cyan focus-within:ring-offset-2 focus-within:ring-offset-white">
             <Film size={20} className="mb-1 text-cyan" />
-            <span className="text-xs font-medium text-white">
-              {videoFile ? videoFile.name : "Attach an MP4 / WebM video file (optional ResNet18 facial cue)"}
+            <span className="text-sm font-medium text-slate-800">
+              {videoFile ? videoFile.name : "Choose an MP4 or WebM video"}
             </span>
-            <span className="text-[10px] text-slate-500">MP4 / WebM · max 50 MB · MTCNN ResNet18</span>
+            <span className="mt-1 text-xs text-slate-500">MP4 or WebM · up to 50 MB</span>
             <input
               type="file"
               accept=".mp4,.webm,video/mp4,video/webm"
-              className="hidden"
+              className="sr-only"
+              aria-label="Choose face video file"
               onChange={(e) => {
                 handleSelectVideo(e.target.files?.[0] ?? null);
                 e.currentTarget.value = "";
@@ -578,7 +665,7 @@ function MultimodalInput({
       </div>
 
       {uploadError && (
-        <div className="flex items-start gap-2 rounded-xl border border-coral/25 bg-coral/10 p-3 text-xs text-coral">
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-coral/25 bg-coral/10 p-3 text-sm text-coral">
           <CircleAlert size={14} className="mt-0.5 shrink-0" />
           <span>{uploadError}</span>
         </div>
@@ -588,12 +675,10 @@ function MultimodalInput({
         <button
           type="submit"
           disabled={!canSubmit}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan px-5 py-3 text-sm font-bold text-ink transition hover:bg-cyan/80 disabled:opacity-50"
+          className="primary-button flex w-full items-center justify-center gap-2 rounded-xl bg-cyan px-5 py-3 text-sm font-bold text-ink transition hover:bg-cyan/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? <RefreshCw className="animate-spin" size={16} /> : <Sparkles size={16} />}
-          {videoFile
-            ? "Run Multimodal Fusion (with ResNet18 Face)"
-            : "Run Adaptive Multimodal Prediction"}
+          {loading ? "Analyzing…" : "Analyze inputs"}
         </button>
       </div>
     </form>
@@ -608,21 +693,27 @@ function TextInput({ onSubmit, loading }: { onSubmit: (value: string) => void; l
         event.preventDefault();
         onSubmit(value);
       }}
+      className="space-y-3"
     >
+      <label htmlFor="text-only-input" className="block text-sm font-semibold text-slate-200">
+        Conversation text
+      </label>
       <textarea
+        id="text-only-input"
         value={value}
         onChange={(event) => setValue(event.target.value)}
         maxLength={20000}
-        placeholder="Type an utterance, message, or dialogue turn..."
-        className="h-52 w-full resize-none rounded-2xl border border-white/10 bg-ink/60 p-5 text-base text-white outline-none transition placeholder:text-slate-600 focus:border-cyan/60"
+        aria-describedby="text-only-count"
+        placeholder="Type a message or conversation turn…"
+        className="form-control min-h-44 w-full resize-y rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-500 focus:border-cyan"
       />
-      <div className="mt-4 flex items-center justify-between">
-        <span className="text-xs text-slate-600">{value.length.toLocaleString()} / 20,000 characters</span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span id="text-only-count" className="text-xs text-slate-400">{value.length.toLocaleString()} / 20,000 characters</span>
         <button
           disabled={loading}
-          className="flex items-center gap-2 rounded-xl bg-cyan px-5 py-3 text-sm font-bold text-ink transition hover:bg-cyan/80 disabled:opacity-50"
+          className="primary-button flex items-center gap-2 rounded-xl bg-cyan px-5 py-3 text-sm font-bold text-ink transition hover:bg-cyan/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {loading ? <RefreshCw className="animate-spin" size={16} /> : <Activity size={16} />} Analyze text
+          {loading ? <RefreshCw className="animate-spin" size={16} /> : <Activity size={16} />} {loading ? "Analyzing…" : "Analyze text"}
         </button>
       </div>
     </form>
@@ -667,29 +758,30 @@ function FileInput({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          {kind === "audio" ? "Speech input source" : "Video input source"}
+        <label className="text-sm font-semibold text-slate-200">
+          {kind === "audio" ? "Speech source" : "Face video source"}
         </label>
         <SourceSelect
           ariaLabel={kind === "audio" ? "Speech input source" : "Video input source"}
           mode={mode}
           onChange={handleModeChange}
           uploadLabel={kind === "audio" ? "Upload WAV file" : "Upload MP4 / WebM video"}
-          liveLabel={kind === "audio" ? "Live microphone (Capture & Listen)" : "Live camera (Capture & Listen)"}
+          liveLabel={kind === "audio" ? "Record with microphone" : "Record with camera"}
         />
       </div>
 
       {mode === "upload" ? (
-        <label className="flex h-52 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-ink/50 text-center transition hover:border-cyan/60 hover:bg-cyan/5">
+        <label className="input-dropzone flex min-h-52 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center transition hover:border-cyan hover:bg-teal-50 focus-within:ring-2 focus-within:ring-cyan focus-within:ring-offset-2 focus-within:ring-offset-white">
           <Upload size={27} className="mb-4 text-cyan" />
-          <span className="font-semibold text-white">
-            {file ? file.name : `Choose a ${kind === "audio" ? "WAV audio" : "MP4 or WebM video"} file`}
+          <span className="font-semibold text-slate-800">
+            {file ? file.name : `Choose ${kind === "audio" ? "a WAV audio" : "an MP4 or WebM video"} file`}
           </span>
-          <span className="mt-2 text-xs text-slate-500">Validated by the backend · max 50 MB</span>
+          <span className="mt-2 text-xs text-slate-500">Up to 50 MB · checked before analysis</span>
           <input
             type="file"
             accept={kind === "audio" ? ".wav,audio/wav" : ".mp4,.webm,video/mp4,video/webm"}
-            className="hidden"
+            className="sr-only"
+            aria-label={`Choose ${kind === "audio" ? "speech audio" : "face video"} file`}
             onChange={(event) => {
               handleSelectFile(event.target.files?.[0] ?? null);
               event.currentTarget.value = "";
@@ -719,7 +811,7 @@ function FileInput({
       )}
 
       {uploadError && (
-        <div className="flex items-start gap-2 rounded-xl border border-coral/25 bg-coral/10 p-3 text-xs text-coral">
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-coral/25 bg-coral/10 p-3 text-sm text-coral">
           <CircleAlert size={14} className="mt-0.5 shrink-0" />
           <span>{uploadError}</span>
         </div>
@@ -727,11 +819,12 @@ function FileInput({
 
       <div className="flex justify-end">
         <button
+          type="button"
           disabled={!file || capturing || loading}
           onClick={() => file && onSubmit(file)}
-          className="flex items-center gap-2 rounded-xl bg-cyan px-5 py-3 text-sm font-bold text-ink transition hover:bg-cyan/80 disabled:opacity-40"
+          className="primary-button flex items-center gap-2 rounded-xl bg-cyan px-5 py-3 text-sm font-bold text-ink transition hover:bg-cyan/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {loading ? <RefreshCw className="animate-spin" size={16} /> : <Gauge size={16} />} Analyze {kind}
+          {loading ? <RefreshCw className="animate-spin" size={16} /> : <Gauge size={16} />} {loading ? "Analyzing…" : `Analyze ${kind === "audio" ? "speech" : "face"}`}
         </button>
       </div>
     </div>
@@ -756,7 +849,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
     <section aria-live="polite" className="panel relative overflow-hidden p-6 sm:p-8">
       <div className="absolute -right-20 -top-20 h-48 w-48 rounded-full bg-cyan/10 blur-3xl" />
       <div className="flex items-center justify-between gap-2">
-        <p className="eyebrow">Multimodal Fused Result</p>
+        <p className="eyebrow">Combined result</p>
         {prediction && (
           <span
             className="max-w-[70%] truncate rounded-full bg-cyan/10 px-3 py-1 text-[11px] font-bold text-cyan"
@@ -770,14 +863,14 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
       {loading ? (
         <div className="flex h-[360px] flex-col items-center justify-center text-slate-400">
           <RefreshCw className="mb-4 animate-spin text-cyan" size={28} />
-          <p className="text-sm">Running adaptive multimodal fusion...</p>
+          <p className="text-sm">Analyzing your inputs…</p>
         </div>
       ) : !prediction ? (
         <div className="flex h-[360px] flex-col items-center justify-center text-center">
           <div className="mb-4 rounded-2xl bg-white/5 p-4 text-slate-400">
             <Sparkles size={27} />
           </div>
-          <p className="text-sm text-slate-300">Your multimodal prediction will appear here.</p>
+          <p className="text-sm text-slate-300">Your combined estimate will appear here.</p>
           <p className="mt-2 text-xs text-slate-400">
             Enter text, optional WAV audio, and/or MP4/WebM face video to analyze
           </p>
@@ -787,7 +880,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
           <div>
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs uppercase tracking-[.2em] text-slate-400">Predicted Emotion</p>
+                <p className="text-xs uppercase tracking-[.2em] text-slate-400">Emotion estimate</p>
                 <h2 className="mt-1 font-display text-4xl font-extrabold capitalize text-white sm:text-5xl">
                   {prediction.predicted_emotion}
                 </h2>
@@ -804,7 +897,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
             {prediction.rule_applied && (
               <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs">
                 <ShieldCheck size={15} className="shrink-0 text-cyan" />
-                <span className="font-semibold text-slate-300">Rule Applied:</span>
+                <span className="font-semibold text-slate-300">Adjustment:</span>
                 <span className="text-cyan">{formatRule(prediction.rule_applied).label}</span>
               </div>
             )}
@@ -816,7 +909,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
           {/* Modality Status & Weights */}
           <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-4 text-xs sm:grid-cols-3">
             <div className="rounded-lg bg-ink/60 p-2.5">
-              <span className="text-[10px] uppercase text-slate-500">Text Modality</span>
+              <span className="text-[10px] uppercase text-slate-400">Text</span>
               <p className={`font-semibold ${prediction.modalities_available.text ? "text-white" : "text-slate-400"}`}>
                 {prediction.modalities_available.text
                   ? `Active (w: ${prediction.modality_weights.text.toFixed(2)})`
@@ -829,7 +922,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
               )}
             </div>
             <div className="rounded-lg bg-ink/60 p-2.5">
-              <span className="text-[10px] uppercase text-slate-500">Audio Modality</span>
+              <span className="text-[10px] uppercase text-slate-400">Speech</span>
               {(() => {
                 const audioRejected =
                   !prediction.modalities_available.audio &&
@@ -864,7 +957,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
               })()}
             </div>
             <div className="rounded-lg bg-ink/60 p-2.5">
-              <span className="text-[10px] uppercase text-slate-500">Video Modality</span>
+              <span className="text-[10px] uppercase text-slate-400">Face</span>
               {(() => {
                 const videoRejected =
                   !prediction.modalities_available.video &&
@@ -907,11 +1000,11 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
           {/* Individual Predictions Breakdown */}
           <div className="border-t border-white/10 pt-4">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Individual Modality Breakdown
+              Estimates by input
             </p>
             <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
               <div className="rounded-xl border border-white/5 bg-ink/40 p-3">
-                <span className="text-[10px] uppercase tracking-wider text-cyan">DistilBERT Text</span>
+                <span className="text-[10px] uppercase tracking-wider text-cyan">Text estimate</span>
                 <p className="mt-1 font-bold capitalize text-white">
                   {prediction.individual_predictions.text?.predicted_emotion ?? "Not active"}
                 </p>
@@ -923,7 +1016,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
               </div>
 
               <div className="rounded-xl border border-white/5 bg-ink/40 p-3">
-                <span className="text-[10px] uppercase tracking-wider text-coral">Wav2Vec2 Speech</span>
+                <span className="text-[10px] uppercase tracking-wider text-coral">Speech estimate</span>
                 <p className="mt-1 font-bold capitalize text-white">
                   {prediction.individual_predictions.audio?.predicted_emotion ?? "Not active"}
                 </p>
@@ -935,7 +1028,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
               </div>
 
               <div className="rounded-xl border border-white/5 bg-ink/40 p-3">
-                <span className="text-[10px] uppercase tracking-wider text-lavender">ResNet18 Face</span>
+                <span className="text-[10px] uppercase tracking-wider text-lavender">Face estimate</span>
                 <p className="mt-1 font-bold capitalize text-white">
                   {prediction.individual_predictions.video?.predicted_emotion ?? "Not active"}
                 </p>
@@ -948,7 +1041,7 @@ const MultimodalResultCard = memo(function MultimodalResultCard({
             </div>
           </div>
 
-          <UncertaintyNotice confidence={prediction.confidence} signalNote={getSignalNote(prediction.quality)} />
+          <UncertaintyNotice confidence={prediction.confidence} signalNote={getSignalNote(prediction.quality, "multimodal")} />
         </div>
       )}
     </section>
@@ -959,11 +1052,11 @@ const ResultCard = memo(function ResultCard({ prediction, loading }: { predictio
   return (
     <section aria-live="polite" className="panel relative overflow-hidden p-6 sm:p-8">
       <div className="absolute -right-20 -top-20 h-48 w-48 rounded-full bg-lavender/10 blur-3xl" />
-      <p className="eyebrow">Live result</p>
+      <p className="eyebrow">Result</p>
       {loading ? (
         <div className="flex h-[330px] flex-col items-center justify-center text-slate-400">
           <RefreshCw className="mb-4 animate-spin text-cyan" size={28} />
-          <p className="text-sm">Running the model...</p>
+          <p className="text-sm">Analyzing your input…</p>
         </div>
       ) : !prediction ? (
         <div className="flex h-[330px] flex-col items-center justify-center text-center">
@@ -988,7 +1081,7 @@ const ResultCard = memo(function ResultCard({ prediction, loading }: { predictio
             </div>
           </div>
           <ProbabilityBars probabilities={prediction.probabilities} />
-          <UncertaintyNotice confidence={prediction.confidence} signalNote={getSignalNote(prediction.quality)} />
+          <UncertaintyNotice confidence={prediction.confidence} signalNote={getSignalNote(prediction.quality, prediction.modality)} />
         </div>
       )}
     </section>
@@ -1021,18 +1114,18 @@ const StatusCard = memo(function StatusCard({
   onRefresh: () => void;
 }) {
   return (
-    <section className="panel p-6">
+    <section className="panel p-5 sm:p-6">
       <div className="flex items-center justify-between">
         <div>
-          <p className="eyebrow">Model registry</p>
-          <h2 className="mt-2 font-display text-xl font-bold text-white">Live backend status</h2>
+          <p className="eyebrow">Connection</p>
+          <h2 className="mt-1 font-display text-xl font-bold text-white">Service status</h2>
         </div>
-        <button onClick={onRefresh} aria-label="Refresh model status" className="rounded-lg p-2 text-slate-500 hover:bg-white/5 hover:text-cyan">
+        <button type="button" onClick={onRefresh} aria-label="Refresh service status" className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-cyan">
           <RefreshCw size={17} />
         </button>
       </div>
       {error ? (
-        <p className="mt-7 text-sm text-coral">{error}</p>
+        <p role="status" className="mt-7 text-sm text-coral">Couldn’t load service status. Try refreshing.</p>
       ) : (
         <div className="mt-6 space-y-3">
           {(["text", "audio", "video"] as const).map((name) => {
@@ -1040,12 +1133,14 @@ const StatusCard = memo(function StatusCard({
             return (
               <div key={name} className="flex items-center justify-between rounded-xl bg-ink/60 px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <span className={`flex h-7 w-7 items-center justify-center rounded-lg ${model?.loaded ? "bg-cyan/10 text-cyan" : "bg-white/5 text-slate-600"}`}>
+                  <span className={`flex h-7 w-7 items-center justify-center rounded-lg ${model?.loaded ? "bg-cyan/10 text-cyan" : "bg-white/5 text-slate-400"}`}>
                     {model?.loaded ? <Check size={15} /> : <CircleAlert size={15} />}
                   </span>
-                  <span className="text-sm font-medium capitalize text-slate-300">{name}</span>
+                  <span className="text-sm font-medium capitalize text-slate-300">
+                    {name === "audio" ? "Speech" : name === "video" ? "Face" : "Text"}
+                  </span>
                 </div>
-                <span className="text-xs text-slate-500">{model?.loaded ? model.device ?? "ready" : model?.error ?? "offline"}</span>
+                      <span className="text-xs text-slate-400">{model?.loaded ? "Ready" : "Unavailable"}</span>
               </div>
             );
           })}
@@ -1078,7 +1173,7 @@ const QualityCard = memo(function QualityCard({
           {Object.entries(quality).length ? (
             Object.entries(quality).map(([key, value]) => (
               <div key={key} className="rounded-xl bg-ink/60 p-4">
-                <p className="text-[10px] uppercase tracking-wider text-slate-500">{key.replaceAll("_", " ")}</p>
+                <p className="text-[10px] uppercase tracking-wider text-slate-400">{qualityLabel(key)}</p>
                 <p className="mt-2 text-lg font-bold text-white">
                   {value === null || value === undefined
                     ? "N/A"
@@ -1086,18 +1181,26 @@ const QualityCard = memo(function QualityCard({
                     ? `${(value * 100).toFixed(1)}%`
                     : key.endsWith("_rms_db")
                     ? `${Number(value).toFixed(1)} dB`
+                    : key.endsWith("_db")
+                    ? `${Number(value).toFixed(1)} dB`
                     : key.endsWith("_s")
                     ? `${Number(value).toFixed(2)} s`
+                    : key.includes("has_insufficient_speech")
+                    ? Number(value) >= 0.5
+                      ? "Insufficient"
+                      : "Sufficient"
                     : key.includes("low_volume_warning")
                     ? Number(value) >= 0.5
                       ? "Low (< -40 dB)"
                       : "Normal"
+                    : key.includes("quality_score") || key.endsWith("_ratio") || key.endsWith("_confidence")
+                    ? `${(Number(value) * 100).toFixed(1)}%`
                     : Number(value).toFixed(3)}
                 </p>
               </div>
             ))
           ) : (
-            <p className="col-span-2 text-sm text-slate-500">No modality-specific quality fields were returned.</p>
+            <p className="col-span-2 text-sm text-slate-400">No modality-specific quality fields were returned.</p>
           )}
         </div>
       )}
