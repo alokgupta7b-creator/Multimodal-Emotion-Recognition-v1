@@ -1,0 +1,154 @@
+{
+ "selected_on_dev": "log+agreement",
+ "clean": {
+  "this_package": {
+   "accuracy": 0.6314176245210728,
+   "macro_f1": 0.4424547780651991
+  },
+  "equal_weight": {
+   "accuracy": 0.6160919540229886,
+   "macro_f1": 0.37927268776412326
+  }
+ },
+ "missing": {
+  "without text": {
+   "this_package": {
+    "accuracy": 0.535632183908046,
+    "macro_f1": 0.2845792590189959
+   },
+   "equal_weight": {
+    "accuracy": 0.4950191570881226,
+    "macro_f1": 0.19361500646628788
+   }
+  },
+  "without audio": {
+   "this_package": {
+    "accuracy": 0.5762452107279693,
+    "macro_f1": 0.4278970077644923
+   },
+   "equal_weight": {
+    "accuracy": 0.6068965517241379,
+    "macro_f1": 0.38701734341333716
+   }
+  },
+  "without face": {
+   "this_package": {
+    "accuracy": 0.6233716475095785,
+    "macro_f1": 0.44317343188216274
+   },
+   "equal_weight": {
+    "accuracy": 0.6344827586206897,
+    "macro_f1": 0.43848565772197723
+   }
+  },
+  "without text and audio": {
+   "this_package": {
+    "accuracy": 0.40268199233716473,
+    "macro_f1": 0.13504558969509678
+   },
+   "equal_weight": {
+    "accuracy": 0.40268199233716473,
+    "macro_f1": 0.13504558969509678
+   }
+  },
+  "without text and face": {
+   "this_package": {
+    "accuracy": 0.5302681992337165,
+    "macro_f1": 0.2993106433634531
+   },
+   "equal_weight": {
+    "accuracy": 0.5302681992337165,
+    "macro_f1": 0.2993106433634531
+   }
+  },
+  "without audio and face": {
+   "this_package": {
+    "accuracy": 0.5613026819923371,
+    "macro_f1": 0.42310772966478616
+   },
+   "equal_weight": {
+    "accuracy": 0.6042145593869732,
+    "macro_f1": 0.43776838172403487
+   }
+  }
+ },
+ "damaged": {
+  "noise text": {
+   "this_package": {
+    "accuracy": 0.543448275862069,
+    "macro_f1": 0.37683695888116925
+   },
+   "equal_weight": {
+    "accuracy": 0.576551724137931,
+    "macro_f1": 0.32560513589452705
+   }
+  },
+  "noise audio": {
+   "this_package": {
+    "accuracy": 0.5976245210727968,
+    "macro_f1": 0.4198347356111215
+   },
+   "equal_weight": {
+    "accuracy": 0.6106513409961686,
+    "macro_f1": 0.3784757060342918
+   }
+  },
+  "noise face": {
+   "this_package": {
+    "accuracy": 0.6300383141762452,
+    "macro_f1": 0.4457996703748063
+   },
+   "equal_weight": {
+    "accuracy": 0.6194636015325671,
+    "macro_f1": 0.39721196245146
+   }
+  },
+  "wrong text": {
+   "this_package": {
+    "accuracy": 0.48421455938697316,
+    "macro_f1": 0.3345118887407173
+   },
+   "equal_weight": {
+    "accuracy": 0.5337931034482758,
+    "macro_f1": 0.3086069232246335
+   }
+  },
+  "wrong audio": {
+   "this_package": {
+    "accuracy": 0.5531034482758621,
+    "macro_f1": 0.3923772778452118
+   },
+   "equal_weight": {
+    "accuracy": 0.5689655172413792,
+    "macro_f1": 0.3421792709778605
+   }
+  },
+  "wrong face": {
+   "this_package": {
+    "accuracy": 0.6293486590038314,
+    "macro_f1": 0.4436833177109635
+   },
+   "equal_weight": {
+    "accuracy": 0.5794636015325672,
+    "macro_f1": 0.3518780898154422
+   }
+  }
+ },
+ "agreement": {
+  "all three agree": {
+   "n": 775,
+   "fused_accuracy": 0.8012903225806451,
+   "text_accuracy": 0.8038709677419354
+  },
+  "two agree": {
+   "n": 1378,
+   "fused_accuracy": 0.5972423802612482,
+   "text_accuracy": 0.5732946298984035
+  },
+  "all three differ": {
+   "n": 447,
+   "fused_accuracy": 0.4429530201342282,
+   "text_accuracy": 0.3534675615212528
+  }
+ }
+}
