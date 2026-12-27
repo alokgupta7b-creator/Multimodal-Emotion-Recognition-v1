@@ -38,9 +38,6 @@ type InputMode = "upload" | "live";
 
 const tabs: { id: Tab; label: string; icon: typeof Sparkles; hint: string; category: string }[] = [
   { id: "multimodal", label: "Multimodal", icon: Sparkles, hint: "Combine the signals you have", category: "Text, speech & face" },
-  { id: "text", label: "Text", icon: Type, hint: "Explore emotion in written words", category: "Words" },
-  { id: "audio", label: "Speech", icon: AudioLines, hint: "Explore emotion in a voice recording", category: "Voice" },
-  { id: "video", label: "Face", icon: Film, hint: "Explore facial cues in a video", category: "Video" },
 ];
 
 function SourceSelect({
@@ -352,33 +349,35 @@ function App() {
               <span className="text-cyan">behind a conversation.</span>
             </h1>
             <p className="muted mt-6 max-w-xl text-base">
-              Analyze words, voice, and facial cues together or one at a time. Results are estimates and can be wrong.
+              Enter text, speech, and/or facial video together in one place. Results are estimates and can be wrong.
             </p>
           </div>
-          <div role="tablist" aria-label="Choose an analysis" className="workflow-tabs panel grid grid-cols-2 gap-2 p-2 sm:grid-cols-4">
-            {tabs.map(({ id, label, icon: Icon, category }, index) => (
-              <button
-                key={id}
-                ref={(element) => {
-                  tabButtonRefs.current[index] = element;
-                }}
-                id={`tab-${id}`}
-                role="tab"
-                aria-controls="workflow-panel"
-                aria-selected={tab === id}
-                tabIndex={tab === id ? 0 : -1}
-                onClick={() => selectTab(id)}
-                onKeyDown={(event) => handleTabKeyDown(event, index)}
-                className={`workflow-tab rounded-xl p-3 text-left transition ${
-                  tab === id ? "bg-cyan/10 text-white shadow-inner" : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                }`}
-              >
-                <Icon size={18} aria-hidden="true" className={tab === id ? "text-cyan" : ""} />
-                <p className="mt-3 text-sm font-semibold">{label}</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">{category}</p>
-              </button>
-            ))}
-          </div>
+          {tabs.length > 1 && (
+            <div role="tablist" aria-label="Choose an analysis" className="workflow-tabs panel grid grid-cols-2 gap-2 p-2 sm:grid-cols-4">
+              {tabs.map(({ id, label, icon: Icon, category }, index) => (
+                <button
+                  key={id}
+                  ref={(element) => {
+                    tabButtonRefs.current[index] = element;
+                  }}
+                  id={`tab-${id}`}
+                  role="tab"
+                  aria-controls="workflow-panel"
+                  aria-selected={tab === id}
+                  tabIndex={tab === id ? 0 : -1}
+                  onClick={() => selectTab(id)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  className={`workflow-tab rounded-xl p-3 text-left transition ${
+                    tab === id ? "bg-cyan/10 text-white shadow-inner" : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                  }`}
+                >
+                  <Icon size={18} aria-hidden="true" className={tab === id ? "text-cyan" : ""} />
+                  <p className="mt-3 text-sm font-semibold">{label}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">{category}</p>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         <div className="workflow-grid grid gap-5 lg:grid-cols-[1.05fr_.95fr]">
